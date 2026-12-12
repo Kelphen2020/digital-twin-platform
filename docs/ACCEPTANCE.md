@@ -1737,3 +1737,34 @@ SKIP  smoke (postgres)  (--quick)
 - 概览仍串行执行 4 条查询，未做缓存/并行；大租户高并发下可加 5 秒结果缓存。
 - 30 天窗口约 549ms（接近全表），产品窗口上限 7 天；如需更长建议分区表或物化视图。
 - 压测数字来自笔记本 + amd64 模拟容器，绝对值波动较大，趋势（12× 提升）可复现。
+
+---
+
+# P44.0 验收记录（2026-12-12 晚）
+
+## 169. S3 兼容导出产物后端
+
+| 项 | 说明 | 证据 |
+|---|---|---|
+| 新增实现 | `exports.S3Store`：标准库 SigV4 + PUT/GET/DELETE，无新依赖 | 代码 + `TestS3StoreRoundTrip`（真实 MinIO） |
+| 配置 | 7 个 `EXPORT_S3_*` 变量；`EXPORT_S3_BUCKET` 为空时保持本地目录（默认行为不变） | `config` + `.env.example` |
+| 启动集成 | 启动时 `EnsureBucket()`（已存在 409 视为成功），日志打印 `export artifacts backend=s3:...` | 两副本日志 |
+| 部署 | compose 新增 `minio` 服务（`--profile s3`）、`make s3-up`、`.env.example` 说明 | compose/Makefile 校验 |
+| 端到端（真实 MinIO + 两副本 + PG） | 副本 A 导出（`owner=s3-a`，3856B）→ **副本 B 无共享文件系统下载 HTTP 200 内容完整**；两副本本地目录 0 文件；删除任务后对象清除、下载 404 | 实测输出 |
+| 配置校验 | 缺 endpoint/bucket/密钥或 endpoint 非法时 `NewS3` 返回错误 | `TestS3StoreRejectsBadConfig` |
+
+## 170. 回归
+
+| 项 | 结果 |
+|---|---|
+| `go test ./... -count=1` | ✅ 全绿 |
+| `golangci-lint` | ✅ 0 issues |
+| `make smoke` | ✅ **263/263**（未配置 S3 时仍走本地目录） |
+| Makefile | ✅ 修复了替换过程中产生的重复目标（`db-obs-up`/`down`），现无重复 |
+
+## 171. 已知限制（P44.0）
+
+- 仅实现最小对象操作（无 multipart 上传/分片）；超大导出（>1GB）需分片。
+- 未做预签名 URL 直传，下载仍经 API 转发（后续可加 302 重定向降低流量）。
+- 签名仅支持 SigV4 + path-style/virtual-host 两种寻址，未支持 STS 临时凭证。
+- 上传未附带 `Content-Type`/加密头，需要 KMS 加密的部署需扩展。

@@ -61,6 +61,14 @@ func (s *Server) SetExportStore(dir string, workers int, retention time.Duration
 	s.exports = newExportStoreWithPolicy(dir, workers, retention, maxJobs)
 }
 
+// SetExportArtifacts replaces the artifact backend (e.g. S3) after SetExportStore.
+func (s *Server) SetExportArtifacts(store exports.Store) {
+	if store == nil {
+		return
+	}
+	s.exportState().artifacts = store
+}
+
 func (s *Server) exportState() *exportStore {
 	if s.exports == nil {
 		s.exports = newExportStore("data/exports", 2)

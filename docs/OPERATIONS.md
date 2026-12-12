@@ -47,6 +47,23 @@ make dev-guard-stop     # 停止守护与两个服务
 | `SITE_CONFIG_FILE` | 空 | 站点/模型配置覆盖 |
 | `NOTIFY_*` | 运行时设置 | 通知 webhook 由管理页配置 |
 
+
+### 2.1 多副本产物存储（P44）
+
+默认导出产物写在本地 `EXPORT_DIR`。多副本部署有两种共享方式：
+
+| 方式 | 配置 | 适用 |
+|---|---|---|
+| 共享目录 | 所有副本 `EXPORT_DIR` 指向同一 NFS/SMB/绑定挂载路径 | 单机多容器、同机房 |
+| **对象存储**（推荐） | 设置 `EXPORT_S3_BUCKET` 等（见 `deploy/.env.example`） | 跨主机/跨可用区 |
+
+```bash
+make s3-up     # 本地 MinIO（:9000），供开发验证
+```
+
+配置后启动日志会打印 `api: export artifacts backend=s3:<bucket>/<prefix>`；
+`GET /api/tenants/{id}/overview` 的 `exports.artifacts` 字段也会显示当前后端。
+
 ## 3. 观测
 
 - 指标：`GET /metrics`（Prometheus 文本）。关键指标：

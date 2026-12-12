@@ -17,6 +17,7 @@ import (
 	"digital-twin-platform/api/internal/auth"
 	"digital-twin-platform/api/internal/bus"
 	"digital-twin-platform/api/internal/config"
+	"digital-twin-platform/api/internal/exports"
 	"digital-twin-platform/api/internal/metrics"
 	"digital-twin-platform/api/internal/model"
 	"digital-twin-platform/api/internal/realtime"
@@ -73,6 +74,25 @@ func run() error {
 	server.SetSessionTTL(time.Duration(cfg.RefreshTokenTTLSeconds) * time.Second)
 	server.SetIngestFallback(cfg.IngestFallbackURL)
 	server.SetExportStore(cfg.ExportDir, cfg.ExportWorkers, cfg.ExportRetention, cfg.ExportMaxJobs)
+	if cfg.ExportS3Bucket != "" {
+		artifactStore, s3Err := exports.NewS3(exports.S3Config{
+			Endpoint:  cfg.ExportS3Endpoint,
+			Bucket:    cfg.ExportS3Bucket,
+			Prefix:    cfg.ExportS3Prefix,
+			AccessKey: cfg.ExportS3AccessKey,
+			SecretKey: cfg.ExportS3SecretKey,
+			Region:    cfg.ExportS3Region,
+			PathStyle: cfg.ExportS3PathStyle,
+		})
+		if s3Err != nil {
+			return fmt.Errorf("export s3 store: %w", s3Err)
+		}
+		if bucketErr := artifactStore.EnsureBucket(); bucketErr != nil {
+			log.Printf("api: export bucket check failed (%v); continuing and retrying on first write", bucketErr)
+		}
+		server.SetExportArtifacts(artifactStore)
+		log.Printf("api: export artifacts backend=%s", artifactStore.Describe())
+	}
 	replicaID := cfg.ReplicaID
 	if replicaID == "" {
 		host, _ := os.Hostname()

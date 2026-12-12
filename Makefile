@@ -13,7 +13,7 @@ QPS ?= 100
 DURATION ?= 5
 ARGS ?=
 
-.PHONY: help dev-guard dev-guard-status dev-guard-stop dev-api build-api test-api vet-api dev-web install-web build-web hls model db-up db-down up down obs-up sim sim-status smoke load test fmt status stop
+.PHONY: help s3-up dev-guard dev-guard-status dev-guard-stop dev-api build-api test-api vet-api dev-web install-web build-web hls model db-up db-down up down obs-up sim sim-status smoke load test fmt status stop
 
 help:
 	@echo "P0 targets:"
@@ -81,11 +81,11 @@ down:
 up:
 	$(COMPOSE) up -d --build
 
+s3-up:
+	$(COMPOSE) --profile s3 up -d minio
+
 obs-up:
 	$(COMPOSE) --profile obs up -d prometheus grafana
-
-down:
-	$(COMPOSE) down
 
 sim:
 	python3 services/simulator/simulator.py --api-base $(API_URL) $(ARGS)

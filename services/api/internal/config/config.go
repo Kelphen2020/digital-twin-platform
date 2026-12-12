@@ -4,6 +4,7 @@ package config
 import (
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -41,6 +42,13 @@ type Config struct {
 	ExportWorkers               int
 	ExportRetention             time.Duration
 	ExportMaxJobs               int
+	ExportS3Endpoint            string
+	ExportS3Bucket              string
+	ExportS3Prefix              string
+	ExportS3AccessKey           string
+	ExportS3SecretKey           string
+	ExportS3Region              string
+	ExportS3PathStyle           bool
 	ReplicaID                   string
 	ExportHeartbeatSeconds      int
 }
@@ -79,6 +87,13 @@ func Load() Config {
 		ExportWorkers:               envInt("EXPORT_WORKERS", 2),
 		ExportRetention:             envDuration("EXPORT_RETENTION", 168*time.Hour),
 		ExportMaxJobs:               envInt("EXPORT_MAX_JOBS", 200),
+		ExportS3Endpoint:            env("EXPORT_S3_ENDPOINT", ""),
+		ExportS3Bucket:              env("EXPORT_S3_BUCKET", ""),
+		ExportS3Prefix:              env("EXPORT_S3_PREFIX", ""),
+		ExportS3AccessKey:           env("EXPORT_S3_ACCESS_KEY", ""),
+		ExportS3SecretKey:           env("EXPORT_S3_SECRET_KEY", ""),
+		ExportS3Region:              env("EXPORT_S3_REGION", ""),
+		ExportS3PathStyle:           envBool("EXPORT_S3_PATH_STYLE", true),
 		ReplicaID:                   env("REPLICA_ID", ""),
 		ExportHeartbeatSeconds:      envInt("EXPORT_HEARTBEAT_SECONDS", 10),
 	}
@@ -106,6 +121,22 @@ func envDuration(key string, fallback time.Duration) time.Duration {
 		return fallback
 	}
 	return parsed
+}
+
+// envBool parses "1/true/yes/on" (case-insensitive); anything else uses the fallback.
+func envBool(key string, fallback bool) bool {
+	value := strings.ToLower(strings.TrimSpace(os.Getenv(key)))
+	if value == "" {
+		return fallback
+	}
+	switch value {
+	case "1", "true", "yes", "on":
+		return true
+	case "0", "false", "no", "off":
+		return false
+	default:
+		return fallback
+	}
 }
 
 func envInt(key string, fallback int) int {
