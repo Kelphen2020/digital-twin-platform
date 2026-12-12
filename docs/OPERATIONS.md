@@ -48,6 +48,12 @@ make dev-guard-stop     # 停止守护与两个服务
 | `NOTIFY_*` | 运行时设置 | 通知 webhook 由管理页配置 |
 
 
+### 2.0 概览缓存（P45）
+
+`OVERVIEW_CACHE_SECONDS`（默认 5，0 关闭）控制 `/api/tenants/{id}/overview` 的 TTL 缓存。
+命中率看 `dsh_twin_overview_cache_hits_total / dsh_twin_overview_cache_requests_total`；
+需要立即反映最新数据时在请求上加 `?refresh=1`。
+
 ### 2.1 多副本产物存储（P44）
 
 默认导出产物写在本地 `EXPORT_DIR`。多副本部署有两种共享方式：

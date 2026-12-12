@@ -99,6 +99,10 @@ func run() error {
 		replicaID = fmt.Sprintf("%s-%d", host, os.Getpid())
 	}
 	server.SetReplicaIdentity(replicaID, cfg.ExportHeartbeatSeconds)
+	server.SetOverviewCacheTTL(time.Duration(cfg.OverviewCacheSeconds) * time.Second)
+	if cfg.OverviewCacheSeconds > 0 {
+		log.Printf("api: overview cache ttl=%ds", cfg.OverviewCacheSeconds)
+	}
 	log.Printf("api: replica id=%s export heartbeat=%ds", replicaID, cfg.ExportHeartbeatSeconds)
 	server.RecoverInterruptedExportJobs(ctx)
 	server.StartExportRetention(ctx, 10*time.Minute)

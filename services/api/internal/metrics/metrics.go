@@ -43,6 +43,10 @@ type Metrics struct {
 	exportPurgedMu sync.Mutex
 	exportPurged   int64
 
+	overviewCacheMu    sync.Mutex
+	overviewCacheHits  int64
+	overviewCacheCalls int64
+
 	// P35: per-tenant ingest volume and camera gauges.
 	ingestMu      sync.Mutex
 	tenantIngest  map[string]int64
@@ -121,6 +125,24 @@ func (m *Metrics) TenantCameras() map[string]int64 {
 		out[key] = value
 	}
 	return out
+}
+
+// RecordOverviewCache counts one overview request and whether it was a cache hit
+// (P45.0).
+func (m *Metrics) RecordOverviewCache(hit bool) {
+	m.overviewCacheMu.Lock()
+	m.overviewCacheCalls++
+	if hit {
+		m.overviewCacheHits++
+	}
+	m.overviewCacheMu.Unlock()
+}
+
+// OverviewCacheStats returns (hits, requests) for the overview cache.
+func (m *Metrics) OverviewCacheStats() (int64, int64) {
+	m.overviewCacheMu.Lock()
+	defer m.overviewCacheMu.Unlock()
+	return m.overviewCacheHits, m.overviewCacheCalls
 }
 
 // ExportJobsPurged adds to the export-retention purge counter (P33.0).
@@ -311,6 +333,13 @@ func (m *Metrics) Text(wsClients, onlineCameras int) string {
 	for _, tenant := range cameraKeys {
 		fmt.Fprintf(&b, "dsh_twin_tenant_cameras_online{tenant=%q} %d\n", tenant, cameras[tenant])
 	}
+	hits, calls := m.OverviewCacheStats()
+	b.WriteString("# HELP dsh_twin_overview_cache_hits_total Overview requests served from the TTL cache (P45.0).\n")
+	b.WriteString("# TYPE dsh_twin_overview_cache_hits_total counter\n")
+	fmt.Fprintf(&b, "dsh_twin_overview_cache_hits_total %d\n", hits)
+	b.WriteString("# HELP dsh_twin_overview_cache_requests_total Overview requests that used the cache path (P45.0).\n")
+	b.WriteString("# TYPE dsh_twin_overview_cache_requests_total counter\n")
+	fmt.Fprintf(&b, "dsh_twin_overview_cache_requests_total %d\n", calls)
 	fmt.Fprintf(&b, "# HELP dsh_twin_export_jobs_purged_total Finished export jobs pruned by retention (P33.0).\n")
 	fmt.Fprintf(&b, "# TYPE dsh_twin_export_jobs_purged_total counter\n")
 	fmt.Fprintf(&b, "dsh_twin_export_jobs_purged_total %d\n", m.ExportJobsPurgedTotal())

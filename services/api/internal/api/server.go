@@ -68,6 +68,7 @@ type Server struct {
 	exports              *exportStore
 	replicaID            string
 	exportHeartbeat      int
+	overviewCache        *overviewCache
 	ingestFallbackURL    string
 	ingestClient         *http.Client
 	patrolPendingTimeout time.Duration

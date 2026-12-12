@@ -126,17 +126,47 @@ func (s *Server) handleTenantOverview(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	windowName, _ := parseOverviewWindow(r)
+
+	// P45: serve from the short-lived per-tenant cache unless the caller forces a
+	// refresh. The dashboard polls every 30s, so a 5s TTL removes most duplicate
+	// work when several admins (or tabs) watch the same tenant (P45.0).
+	cacheKey := tenant.ID + "\x00" + windowName
+	if s.overviewCacheEnabled() && r.URL.Query().Get("refresh") != "1" {
+		if cached, ok := s.overviewCache.get(cacheKey); ok {
+			s.metrics.RecordOverviewCache(true)
+			writeJSON(w, http.StatusOK, cached)
+			return
+		}
+	}
+	overview, err := s.buildTenantOverview(r, tenant.ID, windowName)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
+		return
+	}
+	if s.overviewCacheEnabled() {
+		s.overviewCache.put(cacheKey, overview)
+		s.metrics.RecordOverviewCache(false)
+	}
+	writeJSON(w, http.StatusOK, overview)
+}
+
+// buildTenantOverview computes the payload for one tenant and window.
+func (s *Server) buildTenantOverview(r *http.Request, tenantID, windowName string) (tenantOverview, error) {
+	tenant := model.Tenant{ID: tenantID}
 	ctx := store.WithTenant(r.Context(), tenant.ID)
 	now := time.Now().UTC()
-	windowName, windowLen := parseOverviewWindow(r)
+	windowLen := overviewWindows[windowName]
+	if windowLen == 0 {
+		windowLen = 24 * time.Hour
+	}
 
 	overview := tenantOverview{Tenant: tenant.ID, GeneratedAt: now}
 	overview.Events.BySeverity = map[string]int64{}
 
 	counts, err := s.store.Counts(ctx)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
-		return
+		return tenantOverview{}, err
 	}
 	overview.Events.Total = counts.EventsTotal
 	overview.Cameras.Online = counts.OnlineCameras
@@ -238,7 +268,7 @@ func (s *Server) handleTenantOverview(w http.ResponseWriter, r *http.Request) {
 	}
 	overview.Ingest.Accepted = s.metrics.TenantIngestCount(tenant.ID)
 
-	writeJSON(w, http.StatusOK, overview)
+	return overview, nil
 }
 
 // storeModeName reports which Store backend is active.

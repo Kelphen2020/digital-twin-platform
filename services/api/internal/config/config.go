@@ -49,6 +49,7 @@ type Config struct {
 	ExportS3SecretKey           string
 	ExportS3Region              string
 	ExportS3PathStyle           bool
+	OverviewCacheSeconds        int
 	ReplicaID                   string
 	ExportHeartbeatSeconds      int
 }
@@ -94,6 +95,7 @@ func Load() Config {
 		ExportS3SecretKey:           env("EXPORT_S3_SECRET_KEY", ""),
 		ExportS3Region:              env("EXPORT_S3_REGION", ""),
 		ExportS3PathStyle:           envBool("EXPORT_S3_PATH_STYLE", true),
+		OverviewCacheSeconds:        envInt("OVERVIEW_CACHE_SECONDS", 5),
 		ReplicaID:                   env("REPLICA_ID", ""),
 		ExportHeartbeatSeconds:      envInt("EXPORT_HEARTBEAT_SECONDS", 10),
 	}

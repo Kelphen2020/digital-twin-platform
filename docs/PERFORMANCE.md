@@ -246,3 +246,17 @@ Execution Time: 4.27 ms     -- VACUUM ANALYZE 后；未 VACUUM 时约 13 ms（He
 - 仍为串行组装的单请求 4 查询；若租户数或并发增大，可加 **5 秒结果缓存** 或并行化子查询。
 - `events` 表建议按 `occurred_at` 月分区；`stats/summary` 与 30 天窗口是当前最重的路径。
 - 所有数字来自笔记本实测，绝对值随机器与缓存状态波动；**趋势（12× 提升）是可复现的**。
+
+---
+
+# P45.0 概览缓存并发对比（10 万事件 / PostgreSQL）
+
+| 配置 | 并发 | 吞吐 | 串行单次延迟 |
+|---|---|---|---|
+| `OVERVIEW_CACHE_SECONDS=0`（关闭） | 20 | **323 req/s** | 15–25 ms |
+| `OVERVIEW_CACHE_SECONDS=5`（默认） | 20 | **634 req/s** | 1.4–1.7 ms（命中）/ 15–25 ms（未命中） |
+
+- 测试窗口取最坏的 `window=7d`，缓存命中时几乎不产生数据库负载。
+- 复现：`KEEP=1 ./scripts/bench.sh 100000` 后用 20 个并发客户端循环请求
+  `/api/tenants/default/overview?window=7d` 各 10 秒。
+- 说明：这是「单进程 + 单库」的对比；多副本部署时每个副本各自持有缓存，命中率取决于请求分布。

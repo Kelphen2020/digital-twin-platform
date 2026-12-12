@@ -1768,3 +1768,35 @@ SKIP  smoke (postgres)  (--quick)
 - 未做预签名 URL 直传，下载仍经 API 转发（后续可加 302 重定向降低流量）。
 - 签名仅支持 SigV4 + path-style/virtual-host 两种寻址，未支持 STS 临时凭证。
 - 上传未附带 `Content-Type`/加密头，需要 KMS 加密的部署需扩展。
+
+---
+
+# P45.0 验收记录（2026-12-12 深夜）
+
+## 172. 概览结果缓存
+
+| 项 | 说明 | 证据 |
+|---|---|---|
+| TTL 缓存 | 每租户 + 每窗口独立缓存，默认 5s（`OVERVIEW_CACHE_SECONDS`，0 关闭） | `TestOverviewCacheServesRepeatedRequests` |
+| 强制刷新 | `?refresh=1` 跳过缓存并回填 | 同上（`generated_at` 变化断言） |
+| 过期失效 | 超过 TTL 后重新计算 | `TestOverviewCacheExpiresAfterTTL` |
+| 可关闭 | TTL=0 时不缓存、不记命中 | `TestOverviewCacheDisabled` |
+| 容量保护 | 条目 > 256 时顺带清理过期项 | 代码 |
+| 跨租户安全 | 缓存键含 tenant_id，鉴权在缓存之前 | 代码评审 + 现有租户测试 |
+| 指标 | `dsh_twin_overview_cache_hits_total` / `..._requests_total` | `/metrics` |
+| 并发收益 | 10 万事件、20 并发 × 10s、`window=7d`：**323 → 634 req/s（约 2×）**，命中延迟 1.4–1.7ms | 实测 |
+
+## 173. 回归
+
+| 项 | 结果 |
+|---|---|
+| `go test ./... -count=1` | ✅ 全绿 |
+| `golangci-lint` | ✅ 0 issues |
+| `make smoke` | ✅ **263/263** |
+| 默认行为 | 单元测试 fixture 不启用缓存，原有断言全部保持有效 |
+
+## 174. 已知限制（P45.0）
+
+- 缓存为进程内，多副本各自独立；跨副本一致性依赖 TTL 到期。
+- 看板数字最坏落后 5 秒；需要强实时可传 `?refresh=1`。
+- 未做「写入后主动失效」（ingest 量大时失效风暴更糟，TTL 更稳）。
