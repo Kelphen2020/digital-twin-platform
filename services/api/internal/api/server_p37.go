@@ -156,31 +156,35 @@ func (s *Server) handleTenantOverview(w http.ResponseWriter, r *http.Request) {
 		From:     windowStart.Format(time.RFC3339),
 		To:       now.Format(time.RFC3339),
 	}
-	if summary, statsErr := s.store.Stats(ctx, windowStart, now, nil); statsErr == nil {
-		overview.Window.Current = summary.Totals.Events
-	}
-	if prev, statsErr := s.store.Stats(ctx, now.Add(-2*windowLen), windowStart, nil); statsErr == nil {
-		overview.Window.Previous = prev.Totals.Events
-	}
-
-	dayAgo := now.Add(-24 * time.Hour)
-	summary, err := s.store.Stats(ctx, dayAgo, now, nil)
-	if err == nil {
-		overview.Events.Last24h = summary.Totals.Events
-		for severity, count := range summary.Totals.BySeverity {
-			overview.Events.BySeverity[severity] = count
-		}
-		overview.RecentHourly = summary.ByHour
-		if overview.RecentHourly == nil {
-			overview.RecentHourly = []model.HourStat{}
-		}
-	}
-
 	// P41: build the chart series for the selected window with a bucket size
 	// that keeps the number of bars reasonable (12–30 bars for every window).
 	bucket := bucketSizeFor(windowLen)
 	overview.BucketSeconds = int(bucket.Seconds())
 	overview.Series = s.buildOverviewSeries(ctx, windowStart, now, bucket)
+
+	// P43: window totals come from the series we already fetched (current) and a
+	// single coarse histogram for the previous period, instead of two full Stats
+	// calls that also aggregate by camera and by type.
+	for _, point := range overview.Series {
+		overview.Window.Current += point.Count
+	}
+	if prev, histErr := s.store.EventHistogram(ctx, now.Add(-2*windowLen), windowStart, windowLen); histErr == nil {
+		for _, slot := range prev {
+			overview.Window.Previous += slot.Count
+		}
+	}
+
+	dayAgo := now.Add(-24 * time.Hour)
+	if severities, total, countErr := s.store.EventSeverityCounts(ctx, dayAgo, now); countErr == nil {
+		overview.Events.Last24h = total
+		for severity, count := range severities {
+			overview.Events.BySeverity[severity] = count
+		}
+	}
+	overview.RecentHourly = []model.HourStat{}
+	if hourly, histErr := s.store.EventHistogram(ctx, dayAgo, now, time.Hour); histErr == nil {
+		overview.RecentHourly = hourly
+	}
 
 	if orders, err := s.store.ListOrders(ctx, model.OrderFilter{Limit: 1000}); err == nil {
 		for _, order := range orders {

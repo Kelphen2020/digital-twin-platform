@@ -1635,3 +1635,28 @@ func (p *Postgres) EventHistogram(ctx context.Context, from, to time.Time, bucke
 	}
 	return out, nil
 }
+
+// EventSeverityCounts aggregates the window's severity breakdown in one query so
+// callers that only need totals never pay for the by-camera/by-type joins (P43.0).
+func (p *Postgres) EventSeverityCounts(ctx context.Context, from, to time.Time) (map[string]int64, int64, error) {
+	rows, err := p.pool.Query(ctx, `
+        SELECT severity, count(*) FROM events
+         WHERE tenant_id = $3 AND occurred_at >= $1 AND occurred_at <= $2
+         GROUP BY severity`, from, to, tenantOf(ctx))
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	counts := make(map[string]int64, 3)
+	var total int64
+	for rows.Next() {
+		var severity string
+		var count int64
+		if scanErr := rows.Scan(&severity, &count); scanErr != nil {
+			return nil, 0, scanErr
+		}
+		counts[severity] = count
+		total += count
+	}
+	return counts, total, rows.Err()
+}

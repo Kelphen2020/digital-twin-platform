@@ -536,3 +536,65 @@ func TestPostgresEventHistogram(t *testing.T) {
 		}
 	}
 }
+
+// P43: the single-query severity aggregate must agree with the histogram total.
+func TestPostgresEventSeverityCounts(t *testing.T) {
+	url := os.Getenv("PG_TEST_URL")
+	if url == "" {
+		t.Skip("PG_TEST_URL not set; skipping PostgreSQL severity test")
+	}
+	ctx0 := context.Background()
+	pg, err := store.NewPostgres(ctx0, url)
+	if err != nil {
+		t.Fatalf("open postgres: %v", err)
+	}
+	defer pg.Close()
+
+	now := time.Now().UTC()
+	suffix := now.Format("150405.000000000")
+	tenantID := "tnt_sev_" + suffix
+	if err := pg.CreateTenant(ctx0, model.Tenant{ID: tenantID, Name: "分级", Active: true, CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatalf("create tenant: %v", err)
+	}
+	t.Cleanup(func() { _, _ = pg.DeleteTenant(ctx0, tenantID) })
+	ctx := store.WithTenant(ctx0, tenantID)
+
+	camera := model.Camera{ID: "cam_sev_" + suffix, Code: "SEV-1", Name: "分级相机", Status: "online", UpdatedAt: now}
+	if err := pg.CreateCamera(ctx, camera); err != nil {
+		t.Fatalf("create camera: %v", err)
+	}
+	base := now.Add(-30 * time.Minute)
+	mk := func(id string, sev string, at time.Time) model.Event {
+		return model.Event{ID: id, CameraID: camera.ID, CameraCode: camera.Code, CameraName: camera.Name,
+			Type: "intrusion", Severity: sev, Confidence: 0.9, OccurredAt: at, Status: "new"}
+	}
+	events := []model.Event{
+		mk("evt_sev_1_"+suffix, "info", base),
+		mk("evt_sev_2_"+suffix, "warn", base.Add(time.Minute)),
+		mk("evt_sev_3_"+suffix, "warn", base.Add(2*time.Minute)),
+		mk("evt_sev_4_"+suffix, "critical", base.Add(3*time.Minute)),
+	}
+	if err := pg.CreateEvents(ctx, events); err != nil {
+		t.Fatalf("create events: %v", err)
+	}
+
+	counts, total, err := pg.EventSeverityCounts(ctx, now.Add(-time.Hour), now)
+	if err != nil {
+		t.Fatalf("counts: %v", err)
+	}
+	if total != 4 || counts["info"] != 1 || counts["warn"] != 2 || counts["critical"] != 1 {
+		t.Fatalf("counts: %+v total=%d", counts, total)
+	}
+	// Cross-check against the histogram aggregation (different query path).
+	slots, err := pg.EventHistogram(ctx, now.Add(-time.Hour), now, time.Hour)
+	if err != nil {
+		t.Fatalf("histogram: %v", err)
+	}
+	var histTotal int64
+	for _, slot := range slots {
+		histTotal += slot.Count
+	}
+	if histTotal != total {
+		t.Fatalf("histogram total %d != severity total %d", histTotal, total)
+	}
+}

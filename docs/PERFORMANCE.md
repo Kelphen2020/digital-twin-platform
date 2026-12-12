@@ -162,3 +162,87 @@ ingest camera=CAM-* HTTP 429: {'error': 'rate_limited', 'message': 'ingest rate 
 - 相关文档：`docs/API_P9.md`（运行时配置/指标契约）、`services/simulator/README.md`（`load.py` 用法）。
 - 结论：**P9 目标达成** —— 单节点笔记本上 ingest 50/100/200 QPS 稳态与 25%→200 QPS 爬坡全部 100% 成功，
   p99 ≤ 6.5 ms；通知/WS 背压与限流机制具备可观测指标并在 INGEST_RATE_LIMIT=10 下验证了 429 + 拒绝计数。
+
+---
+
+# P43.0 规模化性能基线（20 万事件 / PostgreSQL）
+
+> 目标：验证 P41/P42 的概览柱状图在**真实数据量**下的延迟，并定位、修复发现的热点。
+> 复现命令：`./scripts/bench.sh 200000`（自动起临时 PG、灌数据、起 API、压测、清理）。
+
+## 10. 环境
+
+| 项 | 值 |
+|---|---|
+| 机器 | macOS arm64（笔记本），PostgreSQL 16 运行于 amd64 模拟容器 |
+| 数据集 | `events` 20 万行，跨 30 天，单租户 `default` |
+| 索引 | 迁移 013 已建 `events_tenant_time_idx (tenant_id, occurred_at DESC)` |
+| API | 单进程 `:18099`，`DATABASE_URL` → 上述库，`AUTH_MODE=on` |
+| 时间 | 2026-12-12 18:40（Asia/Shanghai） |
+
+## 11. 发现的热点与修复
+
+`GET /api/tenants/{id}/overview` 每次请求会调用 **3 次 `Store.Stats()`**（近 24h、当前窗口、上一窗口），
+而 `Stats()` 内部是 **4 条聚合查询**（按严重级别 / 按类型 / 按相机 JOIN / 按小时），共 **12 条重查询**。
+其中「按相机」和「按类型」的结果概览根本不用。
+
+| 改动 | 说明 |
+|---|---|
+| 复用直方图 | `window.current` 直接由已取回的 `series` 求和，省掉 1 次 `Stats` |
+| 单个粗桶直方图 | `window.previous` 改用 `EventHistogram(上一窗口, 窗口长度)` 求和，省掉 1 次 `Stats` |
+| 单查询分级统计 | 新增 `Store.EventSeverityCounts`（1 条 `GROUP BY severity`），替代 24h 的整次 `Stats` |
+| 复用小时直方图 | `recent_hourly` 改用 `EventHistogram(24h, 1h)`，与图表同一代码路径 |
+
+结果：**每请求从 12 条重查询降到 4 条轻查询**。
+
+## 12. 优化前后对比（20 万行，端到端 `time_total`）
+
+| 窗口 | 优化前（3×Stats） | 优化后（4 轻查询） | 提升 |
+|---|---|---|---|
+| `1h` | 43–125 ms | **40–89 ms** | ~1.5× |
+| `24h` | 152–539 ms | **49 ms** | ~5× |
+| `7d` | 716–1882 ms | **95 ms** | **~12×** |
+
+数据正确性：接口值 vs 直接 SQL 计数完全一致（1h=277、24h=6666、7d=46668；`by_severity` 亦一致）。
+
+## 13. 直方图 SQL 计划（24h 窗口，20 万行）
+
+```
+Index Only Scan using events_tenant_time_idx on events
+  Index Cond: ((tenant_id = 'default') AND (occurred_at >= ...) AND (occurred_at <= ...))
+  Heap Fetches: 0
+Execution Time: 4.27 ms     -- VACUUM ANALYZE 后；未 VACUUM 时约 13 ms（Heap Fetches 6666）
+```
+
+对照：移除该复合索引后退化为 `Bitmap Index Scan on events_occurred_at_idx`，同查询 **12.8–14.0 ms**，
+即复合索引带来约 **2×** 提升。跨租户隔离查询（不存在的租户）**3.3 ms**。
+
+## 14. 各窗口 SQL 执行时间（20 万行 / 30 天）
+
+| 窗口 | 桶宽 | 命中行数 | 执行时间 |
+|---|---|---|---|
+| 1 小时 | 5 min | 277 | 6.6 ms |
+| 24 小时 | 1 h | 6 666 | 28.7 ms（冷）/ 7–4.3 ms（热） |
+| 7 天 | 1 d | 46 668 | 32.6 ms |
+| 30 天 | 1 d | 199 862 | 549 ms |
+
+> 30 天接近全表：如需该窗口，建议加分区表或物化视图，当前产品窗口最大 7 天。
+
+## 15. 写入与读路径（同一 20 万行库）
+
+| 测试 | 结果 |
+|---|---|
+| ingest 50 QPS × 5s | 250/250 成功，p50 2.91 ms / p95 4.77 ms |
+| ingest 200 QPS × 5s | 1000/1000 成功，**p50 2.25 ms / p95 3.47 ms / p99 4.54 ms** |
+| `GET /api/events?limit=50` | 32 ms |
+| `GET /api/events?limit=200&status=new` | 30 ms |
+| `GET /api/cameras` | 2.3 ms |
+| `GET /api/orders` | 2.1 ms |
+| `GET /api/stats/summary` | 48 ms |
+
+## 16. 结论与后续建议
+
+- 修复后概览面板在 20 万事件量级下 **P95 < 100 ms**，满足交互式看板要求。
+- 仍为串行组装的单请求 4 查询；若租户数或并发增大，可加 **5 秒结果缓存** 或并行化子查询。
+- `events` 表建议按 `occurred_at` 月分区；`stats/summary` 与 30 天窗口是当前最重的路径。
+- 所有数字来自笔记本实测，绝对值随机器与缓存状态波动；**趋势（12× 提升）是可复现的**。

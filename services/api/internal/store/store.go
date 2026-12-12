@@ -115,6 +115,9 @@ type Store interface {
 	Stats(ctx context.Context, from, to time.Time, cameraIDs []string) (model.StatsSummary, error)
 	// EventHistogram buckets the tenant's events into fixed-size windows (P42.0).
 	EventHistogram(ctx context.Context, from, to time.Time, bucket time.Duration) ([]model.HourStat, error)
+	// EventSeverityCounts returns the severity breakdown and total for a window
+	// with a single aggregate query (P43.0).
+	EventSeverityCounts(ctx context.Context, from, to time.Time) (map[string]int64, int64, error)
 	Counts(ctx context.Context) (model.Counts, error)
 }
 
@@ -651,6 +654,26 @@ func (m *Memory) ListAudit(ctx context.Context, filter model.AuditFilter) ([]mod
 		out = append(out, entry)
 	}
 	return out, nil
+}
+
+// EventSeverityCounts counts events per severity within a window.
+func (m *Memory) EventSeverityCounts(ctx context.Context, from, to time.Time) (map[string]int64, int64, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	counts := make(map[string]int64, 3)
+	var total int64
+	state := m.state(ctx, false)
+	if state != nil {
+		tenant := tenantOf(ctx)
+		for _, event := range state.events {
+			if event.TenantID != tenant || event.OccurredAt.Before(from) || event.OccurredAt.After(to) {
+				continue
+			}
+			counts[event.Severity]++
+			total++
+		}
+	}
+	return counts, total, nil
 }
 
 // EventHistogram buckets events by bucket size, filling empty buckets with zero.

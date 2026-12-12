@@ -167,3 +167,43 @@ func TestEventHistogramBucketing(t *testing.T) {
 		t.Fatalf("5m bucket counts: %+v", fine)
 	}
 }
+
+// P43: severity counts must match a full scan for the same window.
+func TestEventSeverityCounts(t *testing.T) {
+	memory := store.NewMemory(2000)
+	memory.Seed(store.SeedCameras(), store.SeedAreas())
+	ctx := store.WithTenant(context.Background(), model.DefaultTenantID)
+
+	cameras, err := memory.ListCameras(ctx)
+	if err != nil || len(cameras) == 0 {
+		t.Fatalf("cameras: %v", err)
+	}
+	camera := cameras[0]
+	base := time.Now().UTC().Add(-2 * time.Hour)
+	events := []model.Event{
+		{ID: "evt_s1", CameraID: camera.ID, CameraCode: camera.Code, CameraName: camera.Name,
+			Type: "intrusion", Severity: "info", OccurredAt: base, Status: "new"},
+		{ID: "evt_s2", CameraID: camera.ID, CameraCode: camera.Code, CameraName: camera.Name,
+			Type: "intrusion", Severity: "warn", OccurredAt: base.Add(time.Minute), Status: "new"},
+		{ID: "evt_s3", CameraID: camera.ID, CameraCode: camera.Code, CameraName: camera.Name,
+			Type: "intrusion", Severity: "critical", OccurredAt: base.Add(2 * time.Minute), Status: "new"},
+		{ID: "evt_s4", CameraID: camera.ID, CameraCode: camera.Code, CameraName: camera.Name,
+			Type: "intrusion", Severity: "warn", OccurredAt: base.Add(3 * time.Minute), Status: "new"},
+	}
+	if err := memory.CreateEvents(ctx, events); err != nil {
+		t.Fatalf("create events: %v", err)
+	}
+
+	counts, total, err := memory.EventSeverityCounts(ctx, base.Add(-time.Minute), base.Add(time.Hour))
+	if err != nil {
+		t.Fatalf("counts: %v", err)
+	}
+	if total != 4 || counts["info"] != 1 || counts["warn"] != 2 || counts["critical"] != 1 {
+		t.Fatalf("counts: %+v total=%d", counts, total)
+	}
+	// Window before the events must be empty.
+	empty, emptyTotal, err := memory.EventSeverityCounts(ctx, base.Add(-48*time.Hour), base.Add(-24*time.Hour))
+	if err != nil || emptyTotal != 0 || len(empty) != 0 {
+		t.Fatalf("empty window: %+v total=%d err=%v", empty, emptyTotal, err)
+	}
+}
