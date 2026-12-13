@@ -132,6 +132,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tenants/{id}/overview", s.handleTenantOverview)
 	mux.HandleFunc("GET /api/admin/archive/status", s.handleArchiveStatus)
 	mux.HandleFunc("POST /api/admin/archive/run", s.handleRunArchive)
+	mux.HandleFunc("POST /api/admin/archive/restore", s.handleRestoreArchive)
 	mux.HandleFunc("POST /api/tenants/{id}/exports", s.handleCreateExportJob)
 	mux.HandleFunc("GET /api/tenants/{id}/exports", s.handleListExportJobs)
 	mux.HandleFunc("GET /api/tenants/{id}/exports/{exportId}", s.handleGetExportJob)

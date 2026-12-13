@@ -120,6 +120,9 @@ type Store interface {
 	// PurgeEventsBefore deletes them. Together they implement archival (P51.0).
 	ExportEvents(ctx context.Context, tenantID string, from, to time.Time, write func([]byte) error) (int64, error)
 	PurgeEventsBefore(ctx context.Context, tenantID string, before time.Time) (int64, error)
+	// ImportEvents restores previously archived events, skipping rows whose
+	// (id, occurred_at) already exists (P52.0).
+	ImportEvents(ctx context.Context, tenantID string, events []model.Event) (imported, skipped int64, err error)
 	// EventSeverityCounts returns the severity breakdown and total for a window
 	// with a single aggregate query (P43.0).
 	EventSeverityCounts(ctx context.Context, from, to time.Time) (map[string]int64, int64, error)
@@ -691,6 +694,33 @@ func (m *Memory) ExportEvents(ctx context.Context, tenantID string, from, to tim
 		count++
 	}
 	return count, nil
+}
+
+// ImportEvents restores archived events, skipping duplicates by (id, occurredAt).
+func (m *Memory) ImportEvents(ctx context.Context, tenantID string, events []model.Event) (int64, int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.stateLocked(tenantID, true)
+	existing := make(map[string]struct{}, len(state.events))
+	for _, event := range state.events {
+		existing[event.ID+"|"+event.OccurredAt.UTC().Format(time.RFC3339Nano)] = struct{}{}
+	}
+	var imported, skipped int64
+	for _, event := range events {
+		key := event.ID + "|" + event.OccurredAt.UTC().Format(time.RFC3339Nano)
+		if _, exists := existing[key]; exists {
+			skipped++
+			continue
+		}
+		event.TenantID = tenantID
+		state.events = append(state.events, event)
+		existing[key] = struct{}{}
+		imported++
+	}
+	if len(state.events) > m.maxEvents {
+		state.events = state.events[len(state.events)-m.maxEvents:]
+	}
+	return imported, skipped, nil
 }
 
 // PurgeEventsBefore removes events older than the cutoff and returns the count.

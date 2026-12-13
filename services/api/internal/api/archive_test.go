@@ -132,3 +132,108 @@ func TestArchiveRequiresAdmin(t *testing.T) {
 		t.Fatalf("viewer status should be 403, got %d", status)
 	}
 }
+
+// P52: an archived object can be restored, and replaying it is idempotent.
+func TestArchiveRestore(t *testing.T) {
+	ts, memory, admin := newArchiveServer(t, 24*time.Hour)
+	ctx := store.WithTenant(context.Background(), "default")
+
+	cameras, err := memory.ListCameras(ctx)
+	if err != nil || len(cameras) == 0 {
+		t.Fatalf("cameras: %v", err)
+	}
+	camera := cameras[0]
+	now := time.Now().UTC()
+	base := func(id string, at time.Time) model.Event {
+		return model.Event{ID: id, CameraID: camera.ID, CameraCode: camera.Code, CameraName: camera.Name,
+			Type: "intrusion", Severity: "warn", Confidence: 0.9, OccurredAt: at, Status: "closed"}
+	}
+	if err := memory.CreateEvents(ctx, []model.Event{
+		base("evt_restore_1", now.Add(-72*time.Hour)),
+		base("evt_restore_2", now.Add(-48*time.Hour)),
+		base("evt_restore_keep", now.Add(-time.Hour)),
+	}); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+
+	status, body := authorized(t, http.MethodPost, ts.URL+"/api/admin/archive/run", admin, nil)
+	if status != http.StatusOK {
+		t.Fatalf("archive run: %d %s", status, body)
+	}
+	var runPayload struct {
+		Results []struct {
+			ObjectKey string `json:"object_key"`
+			Archived  int64  `json:"archived"`
+		} `json:"results"`
+	}
+	_ = json.Unmarshal(body, &runPayload)
+	var key string
+	for _, result := range runPayload.Results {
+		if result.Archived > 0 {
+			key = result.ObjectKey
+		}
+	}
+	if key == "" {
+		t.Fatalf("no archive artifact produced: %s", body)
+	}
+
+	// After archiving only the in-window event remains.
+	remaining, _ := memory.ListEvents(ctx, model.EventFilter{Limit: 10})
+	if len(remaining) != 1 {
+		t.Fatalf("expected 1 event after archive, got %d", len(remaining))
+	}
+
+	// Restore brings the archived events back.
+	status, body = authorized(t, http.MethodPost, ts.URL+"/api/admin/archive/restore", admin,
+		map[string]any{"key": key})
+	if status != http.StatusOK {
+		t.Fatalf("restore: %d %s", status, body)
+	}
+	var restorePayload struct {
+		Imported int64  `json:"imported"`
+		Skipped  int64  `json:"skipped"`
+		Total    int64  `json:"total"`
+		TenantID string `json:"tenant_id"`
+	}
+	if err := json.Unmarshal(body, &restorePayload); err != nil {
+		t.Fatalf("decode restore: %v", err)
+	}
+	if restorePayload.TenantID != "default" || restorePayload.Total != 2 || restorePayload.Imported != 2 || restorePayload.Skipped != 0 {
+		t.Fatalf("unexpected restore payload: %s", body)
+	}
+	afterRestore, _ := memory.ListEvents(ctx, model.EventFilter{Limit: 10})
+	if len(afterRestore) != 3 {
+		t.Fatalf("expected 3 events after restore, got %d", len(afterRestore))
+	}
+
+	// Replaying the same archive is a no-op (idempotent).
+	status, body = authorized(t, http.MethodPost, ts.URL+"/api/admin/archive/restore", admin,
+		map[string]any{"key": key})
+	if status != http.StatusOK {
+		t.Fatalf("second restore: %d %s", status, body)
+	}
+	_ = json.Unmarshal(body, &restorePayload)
+	if restorePayload.Imported != 0 || restorePayload.Skipped != 2 {
+		t.Fatalf("replay should skip everything: %s", body)
+	}
+	afterReplay, _ := memory.ListEvents(ctx, model.EventFilter{Limit: 10})
+	if len(afterReplay) != 3 {
+		t.Fatalf("replay must not duplicate events, got %d", len(afterReplay))
+	}
+}
+
+func TestArchiveRestoreValidation(t *testing.T) {
+	ts, _, admin := newArchiveServer(t, time.Hour)
+	if status, _ := authorized(t, http.MethodPost, ts.URL+"/api/admin/archive/restore", admin, map[string]any{}); status != http.StatusBadRequest {
+		t.Fatalf("missing key should be 400, got %d", status)
+	}
+	if status, _ := authorized(t, http.MethodPost, ts.URL+"/api/admin/archive/restore", admin,
+		map[string]any{"key": "event-archive-default-20260101T000000Z"}); status != http.StatusNotFound {
+		t.Fatalf("unknown artifact should be 404, got %d", status)
+	}
+	viewer := login(t, ts, "viewer", "Viewer@123")
+	if status, _ := authorized(t, http.MethodPost, ts.URL+"/api/admin/archive/restore", viewer,
+		map[string]any{"key": "x"}); status != http.StatusForbidden {
+		t.Fatalf("viewer should be 403, got %d", status)
+	}
+}

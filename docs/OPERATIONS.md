@@ -67,6 +67,14 @@ curl -s      localhost:8080/api/admin/archive/status -H "Authorization: Bearer $
 
 指标：`dsh_twin_events_archived_total`、`dsh_twin_events_purged_total`。
 
+从归档恢复（幂等，重复执行安全）：
+
+```bash
+curl -s -X POST localhost:8080/api/admin/archive/restore \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"key":"event-archive-default-20261212T082444Z"}'
+```
+
 ### 2.1 多副本产物存储（P44）
 
 默认导出产物写在本地 `EXPORT_DIR`。多副本部署有两种共享方式：

@@ -1986,3 +1986,32 @@ SKIP  smoke (postgres)  (--quick)
 - 删除按 `DELETE ... WHERE occurred_at < cutoff` 执行，跨多个分区时是逐分区删除，仍是大事务。
 - 默认关闭，需要运维显式设置 `ARCHIVE_RETENTION_SECONDS`（建议 90 天 = 7776000）。
 - 未提供「从归档恢复」的工具。
+
+---
+
+# P52.0 验收记录（2026-12-13 傍晚）
+
+## 193. 归档恢复
+
+| 项 | 说明 | 证据 |
+|---|---|---|
+| 接口 | `POST /api/admin/archive/restore`（admin），按归档键导入事件 | `TestArchiveRestore` |
+| 幂等 | `ON CONFLICT (id, occurred_at) DO NOTHING`，重复恢复不产生重复 | 真实 PG：第二次 `imported=0 skipped=12` |
+| 租户推导 | 未传 `tenant_id` 时从键名解析 | 代码 + 测试 |
+| 校验 | 缺键 400 / 产物缺失 404 / 未知租户 400 / 非法 JSONL 400 / 非 admin 403 | `TestArchiveRestoreValidation` |
+| 审计 | `events.archive.restore`（imported/skipped/total） | 代码 |
+| 端到端（真实 PG 分区表） | 17 → 归档 5 → 恢复 17 → 重复恢复仍 17 | 实测 |
+
+## 194. 回归
+
+| 项 | 结果 |
+|---|---|
+| `go test ./... -count=1` | ✅ 全绿 |
+| `golangci-lint` | ✅ 0 issues |
+| `make smoke` | ✅ **263/263** |
+
+## 195. 已知限制（P52.0）
+
+- 仅支持单对象恢复，无批量模式。
+- 不重建处置动作（`event_actions`）与工单关联。
+- 大归档整体载入内存，需流式改造以支持千万级。

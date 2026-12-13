@@ -1,14 +1,20 @@
 package api
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 
 	"digital-twin-platform/api/internal/auth"
+	"digital-twin-platform/api/internal/exports"
 	"digital-twin-platform/api/internal/model"
 	"digital-twin-platform/api/internal/store"
 )
@@ -197,4 +203,117 @@ func (s *Server) handleArchiveStatus(w http.ResponseWriter, r *http.Request) {
 	payload["archived_total"] = archived
 	payload["purged_total"] = purged
 	writeJSON(w, http.StatusOK, payload)
+}
+
+// handleRestoreArchive is POST /api/admin/archive/restore (admin): re-import one
+// archived JSONL object back into events (P52.0). Import is idempotent, so
+// replaying the same archive is safe.
+func (s *Server) handleRestoreArchive(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.allow(w, r, auth.PermAdmin)
+	if !ok {
+		return
+	}
+	var body struct {
+		Key      string `json:"key"`
+		TenantID string `json:"tenant_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid JSON body")
+		return
+	}
+	key := strings.TrimSpace(body.Key)
+	if key == "" {
+		writeError(w, http.StatusBadRequest, "bad_request", "key is required")
+		return
+	}
+	tenantID := strings.TrimSpace(body.TenantID)
+	if tenantID == "" {
+		// Archive keys are "<prefix>-<tenant>-<cutoff>"; derive the tenant when the
+		// caller does not pass it explicitly.
+		tenantID = tenantFromArchiveKey(key)
+	}
+	if tenantID == "" {
+		writeError(w, http.StatusBadRequest, "bad_request", "tenant_id is required (could not derive it from the key)")
+		return
+	}
+	if _, found, err := s.store.GetTenant(r.Context(), tenantID); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
+		return
+	} else if !found {
+		writeError(w, http.StatusBadRequest, "unknown_tenant", "unknown tenant "+tenantID)
+		return
+	}
+
+	reader, _, err := s.exportState().artifacts.Read(key)
+	if err != nil {
+		if errors.Is(err, exports.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "archive_not_found", "archive artifact is missing")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
+		return
+	}
+	defer reader.Close()
+
+	events, parseErr := decodeArchivedEvents(reader)
+	if parseErr != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "archive is not valid JSON Lines: "+parseErr.Error())
+		return
+	}
+	tenantCtx := store.WithTenant(r.Context(), tenantID)
+	imported, skipped, importErr := s.store.ImportEvents(tenantCtx, tenantID, events)
+	if importErr != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", importErr.Error())
+		return
+	}
+	s.audit(r, "events.archive.restore", key, map[string]any{
+		"tenant_id": tenantID, "imported": imported, "skipped": skipped, "total": len(events),
+	})
+	log.Printf("api: archive restore key=%s tenant=%s imported=%d skipped=%d by=%s",
+		key, tenantID, imported, skipped, user.Username)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"key": key, "tenant_id": tenantID,
+		"total": len(events), "imported": imported, "skipped": skipped,
+	})
+}
+
+// decodeArchivedEvents parses a JSONL archive produced by ExportEvents.
+func decodeArchivedEvents(reader io.Reader) ([]model.Event, error) {
+	scanner := bufio.NewScanner(reader)
+	scanner.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
+	events := make([]model.Event, 0, 256)
+	line := 0
+	for scanner.Scan() {
+		line++
+		raw := bytes.TrimSpace(scanner.Bytes())
+		if len(raw) == 0 {
+			continue
+		}
+		var event model.Event
+		if err := json.Unmarshal(raw, &event); err != nil {
+			return nil, fmt.Errorf("line %d: %w", line, err)
+		}
+		if event.ID == "" || event.OccurredAt.IsZero() {
+			return nil, fmt.Errorf("line %d: event id and occurred_at are required", line)
+		}
+		events = append(events, event)
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, err
+	}
+	if len(events) == 0 {
+		return nil, errors.New("archive contains no events")
+	}
+	return events, nil
+}
+
+// tenantFromArchiveKey extracts the tenant from "<prefix>-<tenant>-<cutoff>".
+// Archive keys never contain dashes inside the prefix, so the tenant is the
+// second-to-last dash-separated segment.
+func tenantFromArchiveKey(key string) string {
+	parts := strings.Split(key, "-")
+	if len(parts) < 3 {
+		return ""
+	}
+	return parts[len(parts)-2]
 }

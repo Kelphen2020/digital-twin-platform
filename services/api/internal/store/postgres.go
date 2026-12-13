@@ -1858,3 +1858,41 @@ func (p *Postgres) PurgeEventsBefore(ctx context.Context, tenantID string, befor
 	}
 	return tag.RowsAffected(), nil
 }
+
+// ImportEvents restores archived events. ON CONFLICT (id, occurred_at) DO NOTHING
+// makes the operation idempotent: re-importing the same archive is a no-op
+// (P52.0). The composite key matches the partitioned primary key from P49.
+func (p *Postgres) ImportEvents(ctx context.Context, tenantID string, events []model.Event) (int64, int64, error) {
+	if len(events) == 0 {
+		return 0, 0, nil
+	}
+	batch := &pgx.Batch{}
+	for i := range events {
+		payload, err := json.Marshal(events[i].Payload)
+		if err != nil {
+			return 0, 0, err
+		}
+		batch.Queue(`INSERT INTO events
+            (id, camera_id, camera_code, camera_name, type, severity, confidence, x, y, z,
+             occurred_at, status, payload, closed_at, escalated_at, re_escalated_at, tenant_id)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+            ON CONFLICT (id, occurred_at) DO NOTHING`,
+			events[i].ID, events[i].CameraID, events[i].CameraCode, events[i].CameraName,
+			events[i].Type, events[i].Severity, events[i].Confidence,
+			events[i].X, events[i].Y, events[i].Z, events[i].OccurredAt, events[i].Status,
+			payload, events[i].ClosedAt, events[i].EscalatedAt, events[i].ReEscalatedAt, tenantID)
+	}
+	results := p.pool.SendBatch(ctx, batch)
+	defer results.Close()
+	var imported int64
+	for range events {
+		tag, err := results.Exec()
+		if err != nil {
+			return imported, 0, err
+		}
+		if tag.RowsAffected() > 0 {
+			imported++
+		}
+	}
+	return imported, int64(len(events)) - imported, nil
+}
