@@ -274,7 +274,7 @@ func (s *Server) handleDownloadExportJob(w http.ResponseWriter, r *http.Request)
 	// P47: with one-shot tokens enabled, hand out a single-use URL instead of the
 	// replayable presigned link. The token endpoint re-checks auth-free validity.
 	if s.downloadTokens != nil && s.downloadTokens.active() {
-		if token, _ := s.downloadTokens.issue(job.TenantID, job.ID); token != "" {
+		if token, _ := s.downloadTokens.issue(job.TenantID, job.ID, actorOf(r)); token != "" {
 			oneShot := "/api/tenants/" + job.TenantID + "/exports/" + job.ID + "/download/" + token
 			w.Header().Set("Location", oneShot)
 			w.Header().Set("Cache-Control", "no-store")
@@ -539,9 +539,18 @@ func (s *Server) handleDownloadExportWithToken(w http.ResponseWriter, r *http.Re
 	tenantID := r.PathValue("id")
 	exportID := r.PathValue("exportId")
 	token := r.PathValue("token")
-	if s.downloadTokens == nil || !s.downloadTokens.consume(token, tenantID, exportID) {
-		writeError(w, http.StatusForbidden, "invalid_download_token", "download link is invalid or already used")
-		return
+	var (
+		issuer   string
+		consumed bool
+	)
+	if s.downloadTokens != nil {
+		issuer, consumed = s.downloadTokens.consume(token, tenantID, exportID)
+		if !consumed {
+			// Replay or forgery: still attribute the attempt when we know the issuer.
+			s.auditDownload(r, tenantID, exportID, s.downloadTokens.issuerOf(token), false)
+			writeError(w, http.StatusForbidden, "invalid_download_token", "download link is invalid or already used")
+			return
+		}
 	}
 	job, ok, err := s.store.GetExportJob(r.Context(), exportID)
 	if err != nil {
@@ -549,10 +558,41 @@ func (s *Server) handleDownloadExportWithToken(w http.ResponseWriter, r *http.Re
 		return
 	}
 	if !ok || job.TenantID != tenantID || job.Status != model.ExportDone {
+		s.auditDownload(r, tenantID, exportID, issuer, false)
 		writeError(w, http.StatusNotFound, "export_not_found", "export artifact is not available")
 		return
 	}
 	s.serveExportArtifact(w, r, job)
+	s.auditDownload(r, tenantID, exportID, issuer, true)
+}
+
+// auditDownload records who issued and how a one-shot link was used (P48.0).
+func (s *Server) auditDownload(r *http.Request, tenantID, exportID, issuer string, ok bool) {
+	ctx := store.WithTenant(r.Context(), tenantID)
+	actor := "anonymous"
+	if issuer != "" {
+		actor = issuer
+	}
+	entry := model.AuditEntry{
+		ID: newID("aud"), At: time.Now().UTC(), Actor: actor,
+		Action: "tenant.export.download", Resource: exportID,
+		Detail: map[string]any{
+			"ok": ok, "issued_by": issuer, "ip": clientIP(r),
+			"user_agent": truncate(r.UserAgent(), 120),
+		},
+	}
+	if err := s.store.AddAudit(ctx, entry); err != nil {
+		log.Printf("api: audit download: %v", err)
+	}
+}
+
+// truncate shortens s to at most n runes.
+func truncate(s string, n int) string {
+	runes := []rune(s)
+	if len(runes) <= n {
+		return s
+	}
+	return string(runes[:n])
 }
 
 // serveExportArtifact streams or redirects one finished artifact.

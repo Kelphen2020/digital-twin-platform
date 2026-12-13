@@ -169,3 +169,81 @@ func waitForJobDone(t *testing.T, ts *httptest.Server, token, jobID string) {
 	}
 	t.Fatal("export job did not finish")
 }
+
+// P48: each one-shot download leaves an audit trail attributing the issuer.
+func TestOneShotDownloadAudits(t *testing.T) {
+	ts := newP47Server(t, 5*time.Minute)
+	admin := login(t, ts, "admin", "Admin@123456")
+
+	status, body := authorized(t, http.MethodPost, ts.URL+"/api/tenants/default/exports", admin, map[string]any{})
+	if status != http.StatusAccepted {
+		t.Fatalf("create job: %d %s", status, body)
+	}
+	var created struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(body, &created)
+	waitForJobDone(t, ts, admin, created.ID)
+
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/tenants/default/exports/"+created.ID+"/download", nil)
+	req.Header.Set("Authorization", "Bearer "+admin)
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("issue link: %v", err)
+	}
+	_ = resp.Body.Close()
+	location := resp.Header.Get("Location")
+
+	// Successful download.
+	okResp, err := client.Get(ts.URL + location)
+	if err != nil {
+		t.Fatalf("use link: %v", err)
+	}
+	_ = okResp.Body.Close()
+	if okResp.StatusCode != http.StatusOK {
+		t.Fatalf("download failed: %d", okResp.StatusCode)
+	}
+	// Replay attempt → recorded as a failed download.
+	replay, err := client.Get(ts.URL + location)
+	if err != nil {
+		t.Fatalf("replay: %v", err)
+	}
+	_ = replay.Body.Close()
+
+	status, body = authorized(t, http.MethodGet, ts.URL+"/api/audit?action=tenant.export.download&limit=20", admin, nil)
+	if status != http.StatusOK {
+		t.Fatalf("audit: %d %s", status, body)
+	}
+	var payload struct {
+		Items []struct {
+			Action   string         `json:"action"`
+			Actor    string         `json:"actor"`
+			Resource string         `json:"resource"`
+			Detail   map[string]any `json:"detail"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("decode audit: %v", err)
+	}
+	var successes, failures int
+	for _, entry := range payload.Items {
+		if entry.Resource != created.ID {
+			continue
+		}
+		if entry.Actor != "admin" {
+			t.Fatalf("audit actor should be the issuer, got %q", entry.Actor)
+		}
+		if okValue, _ := entry.Detail["ok"].(bool); okValue {
+			successes++
+		} else {
+			failures++
+		}
+	}
+	if successes != 1 {
+		t.Fatalf("expected 1 successful download entry, got %d (all=%+v)", successes, payload.Items)
+	}
+	if failures < 1 {
+		t.Fatalf("expected at least 1 failed (replay) audit entry, got %d", failures)
+	}
+}

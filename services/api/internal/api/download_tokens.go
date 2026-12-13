@@ -13,6 +13,7 @@ import (
 type downloadToken struct {
 	tenantID  string
 	jobID     string
+	issuedBy  string
 	expiresAt time.Time
 }
 
@@ -23,15 +24,18 @@ type downloadTokenStore struct {
 	mu     sync.Mutex
 	ttl    time.Duration
 	tokens map[string]downloadToken
+	// burnt keeps recently consumed tokens for a short while so a replay can be
+	// attributed in the audit log (P48.0).
+	burnt map[string]downloadToken
 }
 
 // newDownloadTokenStore builds a store with the given lifetime (0 disables it).
 func newDownloadTokenStore(ttl time.Duration) *downloadTokenStore {
-	return &downloadTokenStore{ttl: ttl, tokens: make(map[string]downloadToken)}
+	return &downloadTokenStore{ttl: ttl, tokens: make(map[string]downloadToken), burnt: make(map[string]downloadToken)}
 }
 
 // issue creates a fresh token for (tenant, job) and returns it with its expiry.
-func (s *downloadTokenStore) issue(tenantID, jobID string) (string, time.Time) {
+func (s *downloadTokenStore) issue(tenantID, jobID, issuedBy string) (string, time.Time) {
 	if s.ttl <= 0 {
 		return "", time.Time{}
 	}
@@ -50,26 +54,50 @@ func (s *downloadTokenStore) issue(tenantID, jobID string) (string, time.Time) {
 			}
 		}
 	}
-	s.tokens[token] = downloadToken{tenantID: tenantID, jobID: jobID, expiresAt: expires}
+	s.tokens[token] = downloadToken{tenantID: tenantID, jobID: jobID, issuedBy: issuedBy, expiresAt: expires}
 	s.mu.Unlock()
 	return token, expires
 }
 
-// consume validates and burns a token. A second use always fails.
-func (s *downloadTokenStore) consume(token, tenantID, jobID string) bool {
+// consume validates and burns a token, returning the issuer on success. A
+// second use always fails.
+func (s *downloadTokenStore) consume(token, tenantID, jobID string) (string, bool) {
 	if s.ttl <= 0 || token == "" {
-		return false
+		return "", false
 	}
 	s.mu.Lock()
 	entry, ok := s.tokens[token]
 	if ok {
 		delete(s.tokens, token) // burn on first use, even if the match fails below
+		if len(s.burnt) > 512 {
+			now := time.Now()
+			for existing, burnt := range s.burnt {
+				if now.After(burnt.expiresAt) {
+					delete(s.burnt, existing)
+				}
+			}
+		}
+		s.burnt[token] = entry
 	}
 	s.mu.Unlock()
 	if !ok || time.Now().After(entry.expiresAt) {
-		return false
+		return "", false
 	}
-	return entry.tenantID == tenantID && entry.jobID == jobID
+	if entry.tenantID != tenantID || entry.jobID != jobID {
+		return "", false
+	}
+	return entry.issuedBy, true
+}
+
+// issuerOf returns the issuer of an already-consumed (burnt) token so replays can
+// be attributed in the audit trail.
+func (s *downloadTokenStore) issuerOf(token string) string {
+	if s == nil || token == "" {
+		return ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.burnt[token].issuedBy
 }
 
 // active reports whether token issuing is enabled.
