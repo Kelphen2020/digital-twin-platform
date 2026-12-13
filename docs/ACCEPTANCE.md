@@ -1891,3 +1891,36 @@ SKIP  smoke (postgres)  (--quick)
 - 审计写入失败只记日志，不阻断下载（可用性优先）。
 - 伪造 token 无法归因（设计如此，没有签发记录可查）。
 - 未做「下载频次异常」告警，可后续接入 Prometheus 计数。
+
+---
+
+# P49.0 验收记录（2026-12-13 傍晚）
+
+## 184. 事件表按月分区
+
+| 项 | 说明 | 证据 |
+|---|---|---|
+| 分区方案 | `PARTITION BY RANGE (occurred_at)`，主键 `(id, occurred_at)`，预置 120 个月分区 | 实测 `pg_class` 中 120 个 `events_YYYYMM` |
+| 历史数据迁移 | 5 万行旧数据完整迁移到分区表，旧表删除 | 迁移后行数 50000 |
+| 幂等 | 重复启动不重复复制、不报错 | 第二次启动后仍 50000 行 |
+| 失败回滚 | 迁移在单事务内，失败即回滚 | 早期失败版本验证：数据与结构均未改变 |
+| 分区裁剪 | 24h 查询只扫相关分区 + `Index Only Scan` | `EXPLAIN ANALYZE` 输出 |
+| 未来分区 | `ensure_event_partition(date)` 可按月补建 | 函数已创建 |
+| **修复的真实缺陷** | pgx 多语句批次导致同批次内新建分区的对 INSERT 不可见 → 历史数据迁移必然失败 | 新增 `-- migrate:split` + `Store.execStatements()` 逐条执行 |
+| SQL 分割器 | 正确处理字符串/`$tag$` 块/注释/转义引号/无末尾分号 | `TestSplitSQLStatements` 8 子测试全 PASS |
+| PG 契约测试 | 分区后全部通过 | `PG_TEST_URL=... go test ./internal/store/` |
+
+## 185. 回归
+
+| 项 | 结果 |
+|---|---|
+| `go test ./... -count=1` | ✅ 全绿 |
+| `golangci-lint` | ✅ 0 issues |
+| `make smoke` | ✅ **263/263** |
+
+## 186. 已知限制（P49.0）
+
+- 分区上限 2029-12；之后需补建（或用 `pg_cron` 每月自动执行）。
+- 主键变为 `(id, occurred_at)`：按 `id` 单列查询仍走索引，但「主键唯一性」语义变为组合唯一。
+- 迁移会重写整张 `events` 表（5 万行约数秒），百万级大表需在维护窗口执行。
+- 未做自动归档/清理任务，仅提供 `DETACH PARTITION` 的运维路径。

@@ -97,6 +97,17 @@ func (p *Postgres) applyMigrations(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("read migration %s: %w", name, err)
 		}
+		// pgx sends a multi-statement string as ONE implicit batch: statements in
+		// it cannot observe partitions created earlier in the same string (the
+		// parent's partition list is resolved up front). Migrations that build a
+		// partitioned table therefore declare `-- migrate:split` and are executed
+		// statement by statement (P49.0).
+		if strings.Contains(string(body), "-- migrate:split") {
+			if err := p.execStatements(ctx, string(body)); err != nil {
+				return fmt.Errorf("apply migration %s: %w", name, err)
+			}
+			continue
+		}
 		if _, err := p.pool.Exec(ctx, string(body)); err != nil {
 			return fmt.Errorf("apply migration %s: %w", name, err)
 		}
@@ -1659,4 +1670,140 @@ func (p *Postgres) EventSeverityCounts(ctx context.Context, from, to time.Time) 
 		total += count
 	}
 	return counts, total, rows.Err()
+}
+
+// execStatements runs a multi-statement migration one statement at a time so each
+// statement sees the objects created by the previous ones (P49.0).
+func (p *Postgres) execStatements(ctx context.Context, body string) error {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	for _, statement := range splitSQLStatements(body) {
+		if strings.TrimSpace(statement) == "" {
+			continue
+		}
+		if _, err := tx.Exec(ctx, statement); err != nil {
+			return fmt.Errorf("%w\n--- statement ---\n%s", err, truncateStatement(statement))
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+// splitSQLStatements splits on semicolons that are outside quotes, dollar-quoted
+// blocks and line comments. Migration files are simple enough that this covers
+// every construct they use.
+func splitSQLStatements(body string) []string {
+	var (
+		out      []string
+		current  strings.Builder
+		inSingle bool
+		inDouble bool
+		lineCom  bool
+		dollar   string
+	)
+	runes := []rune(body)
+	for i := 0; i < len(runes); i++ {
+		ch := runes[i]
+		switch {
+		case lineCom:
+			current.WriteRune(ch)
+			if ch == '\n' {
+				lineCom = false
+			}
+			continue
+		case inSingle:
+			current.WriteRune(ch)
+			if ch == '\'' {
+				// '' is an escaped quote inside a literal.
+				if i+1 < len(runes) && runes[i+1] == '\'' {
+					current.WriteRune(runes[i+1])
+					i++
+					continue
+				}
+				inSingle = false
+			}
+			continue
+		case inDouble:
+			current.WriteRune(ch)
+			if ch == '"' {
+				inDouble = false
+			}
+			continue
+		case dollar != "":
+			// Inside a dollar-quoted body: look for the closing tag.
+			if ch == '$' {
+				tag := matchDollarTag(runes, i)
+				if tag != "" && tag == dollar {
+					current.WriteString(tag)
+					i += len(tag) - 1
+					dollar = ""
+					continue
+				}
+			}
+			current.WriteRune(ch)
+			continue
+		}
+		switch ch {
+		case '-':
+			if i+1 < len(runes) && runes[i+1] == '-' {
+				lineCom = true
+				current.WriteString("--")
+				i++
+				continue
+			}
+			current.WriteRune(ch)
+		case '\'':
+			inSingle = true
+			current.WriteRune(ch)
+		case '"':
+			inDouble = true
+			current.WriteRune(ch)
+		case '$':
+			if tag := matchDollarTag(runes, i); tag != "" {
+				dollar = tag
+				current.WriteString(tag)
+				i += len(tag) - 1
+				continue
+			}
+			current.WriteRune(ch)
+		case ';':
+			out = append(out, current.String())
+			current.Reset()
+		default:
+			current.WriteRune(ch)
+		}
+	}
+	if strings.TrimSpace(current.String()) != "" {
+		out = append(out, current.String())
+	}
+	return out
+}
+
+// matchDollarTag returns the dollar-quote tag starting at index i (e.g. "$$" or
+// "$fn$"), or "" when the dollar sign is not a quote delimiter.
+func matchDollarTag(runes []rune, i int) string {
+	if runes[i] != '$' {
+		return ""
+	}
+	for j := i + 1; j < len(runes); j++ {
+		ch := runes[j]
+		if ch == '$' {
+			return string(runes[i : j+1])
+		}
+		if !(ch == '_' || ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9') {
+			return ""
+		}
+	}
+	return ""
+}
+
+// truncateStatement shortens a failing statement for the error message.
+func truncateStatement(statement string) string {
+	trimmed := strings.TrimSpace(statement)
+	if len(trimmed) > 400 {
+		return trimmed[:400] + "..."
+	}
+	return trimmed
 }
