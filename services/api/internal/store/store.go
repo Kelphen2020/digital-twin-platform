@@ -9,6 +9,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sort"
 	"sync"
@@ -115,6 +116,10 @@ type Store interface {
 	Stats(ctx context.Context, from, to time.Time, cameraIDs []string) (model.StatsSummary, error)
 	// EventHistogram buckets the tenant's events into fixed-size windows (P42.0).
 	EventHistogram(ctx context.Context, from, to time.Time, bucket time.Duration) ([]model.HourStat, error)
+	// ExportEvents streams the tenant's events in a window as JSON lines, and
+	// PurgeEventsBefore deletes them. Together they implement archival (P51.0).
+	ExportEvents(ctx context.Context, tenantID string, from, to time.Time, write func([]byte) error) (int64, error)
+	PurgeEventsBefore(ctx context.Context, tenantID string, before time.Time) (int64, error)
 	// EventSeverityCounts returns the severity breakdown and total for a window
 	// with a single aggregate query (P43.0).
 	EventSeverityCounts(ctx context.Context, from, to time.Time) (map[string]int64, int64, error)
@@ -654,6 +659,59 @@ func (m *Memory) ListAudit(ctx context.Context, filter model.AuditFilter) ([]mod
 		out = append(out, entry)
 	}
 	return out, nil
+}
+
+// ExportEvents writes one JSON object per line for events in [from, to).
+func (m *Memory) ExportEvents(ctx context.Context, tenantID string, from, to time.Time, write func([]byte) error) (int64, error) {
+	m.mu.RLock()
+	state := m.stateLocked(tenantID, false)
+	if state == nil {
+		m.mu.RUnlock()
+		return 0, nil
+	}
+	events := make([]model.Event, 0, 64)
+	for _, event := range state.events {
+		if event.TenantID != tenantID || event.OccurredAt.Before(from) || !event.OccurredAt.Before(to) {
+			continue
+		}
+		events = append(events, event)
+	}
+	m.mu.RUnlock()
+
+	var count int64
+	for _, event := range events {
+		encoded, err := json.Marshal(event)
+		if err != nil {
+			return count, err
+		}
+		encoded = append(encoded, '\n')
+		if err := write(encoded); err != nil {
+			return count, err
+		}
+		count++
+	}
+	return count, nil
+}
+
+// PurgeEventsBefore removes events older than the cutoff and returns the count.
+func (m *Memory) PurgeEventsBefore(ctx context.Context, tenantID string, before time.Time) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.stateLocked(tenantID, false)
+	if state == nil {
+		return 0, nil
+	}
+	kept := state.events[:0]
+	var removed int64
+	for _, event := range state.events {
+		if event.TenantID == tenantID && event.OccurredAt.Before(before) {
+			removed++
+			continue
+		}
+		kept = append(kept, event)
+	}
+	state.events = kept
+	return removed, nil
 }
 
 // EventSeverityCounts counts events per severity within a window.

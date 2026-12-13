@@ -52,6 +52,8 @@ type Config struct {
 	OverviewCacheSeconds        int
 	ExportPresignSeconds        int
 	ExportDownloadTokenSeconds  int
+	ArchiveRetentionSeconds     int
+	ArchiveIntervalSeconds      int
 	ReplicaID                   string
 	ExportHeartbeatSeconds      int
 }
@@ -100,6 +102,8 @@ func Load() Config {
 		OverviewCacheSeconds:        envInt("OVERVIEW_CACHE_SECONDS", 5),
 		ExportPresignSeconds:        envInt("EXPORT_PRESIGN_SECONDS", 600),
 		ExportDownloadTokenSeconds:  envInt("EXPORT_DOWNLOAD_TOKEN_SECONDS", 300),
+		ArchiveRetentionSeconds:     envInt("ARCHIVE_RETENTION_SECONDS", 0),
+		ArchiveIntervalSeconds:      envInt("ARCHIVE_INTERVAL_SECONDS", 21600),
 		ReplicaID:                   env("REPLICA_ID", ""),
 		ExportHeartbeatSeconds:      envInt("EXPORT_HEARTBEAT_SECONDS", 10),
 	}

@@ -54,6 +54,19 @@ make dev-guard-stop     # 停止守护与两个服务
 命中率看 `dsh_twin_overview_cache_hits_total / dsh_twin_overview_cache_requests_total`；
 需要立即反映最新数据时在请求上加 `?refresh=1`。
 
+### 2.2 事件归档与保留（P51）
+
+设置 `ARCHIVE_RETENTION_SECONDS`（如 7776000 = 90 天）后，后台任务每
+`ARCHIVE_INTERVAL_SECONDS`（默认 6 小时）执行一次：导出过期事件为 JSONL 写入产物存储，
+成功后删除。手动触发与查看：
+
+```bash
+curl -s -X POST localhost:8080/api/admin/archive/run   -H "Authorization: Bearer $TOKEN"
+curl -s      localhost:8080/api/admin/archive/status -H "Authorization: Bearer $TOKEN"
+```
+
+指标：`dsh_twin_events_archived_total`、`dsh_twin_events_purged_total`。
+
 ### 2.1 多副本产物存储（P44）
 
 默认导出产物写在本地 `EXPORT_DIR`。多副本部署有两种共享方式：

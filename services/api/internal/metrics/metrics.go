@@ -44,6 +44,8 @@ type Metrics struct {
 	exportPurged   int64
 
 	exportRedirect atomic.Int64
+	archiveEvents  atomic.Int64
+	archivePurged  atomic.Int64
 
 	overviewCacheMu    sync.Mutex
 	overviewCacheHits  int64
@@ -127,6 +129,21 @@ func (m *Metrics) TenantCameras() map[string]int64 {
 		out[key] = value
 	}
 	return out
+}
+
+// RecordArchive counts events archived and purged by the retention job (P51.0).
+func (m *Metrics) RecordArchive(archived, purged int64) {
+	if archived > 0 {
+		m.archiveEvents.Add(archived)
+	}
+	if purged > 0 {
+		m.archivePurged.Add(purged)
+	}
+}
+
+// ArchiveTotals returns (archived, purged) cumulative counts.
+func (m *Metrics) ArchiveTotals() (int64, int64) {
+	return m.archiveEvents.Load(), m.archivePurged.Load()
 }
 
 // RecordExportRedirect counts one download served by a presigned redirect (P46.0).
@@ -341,6 +358,13 @@ func (m *Metrics) Text(wsClients, onlineCameras int) string {
 	for _, tenant := range cameraKeys {
 		fmt.Fprintf(&b, "dsh_twin_tenant_cameras_online{tenant=%q} %d\n", tenant, cameras[tenant])
 	}
+	archived, purged := m.ArchiveTotals()
+	fmt.Fprintf(&b, "# HELP dsh_twin_events_archived_total Events exported by the retention job (P51.0).\n")
+	fmt.Fprintf(&b, "# TYPE dsh_twin_events_archived_total counter\n")
+	fmt.Fprintf(&b, "dsh_twin_events_archived_total %d\n", archived)
+	fmt.Fprintf(&b, "# HELP dsh_twin_events_purged_total Expired events deleted by the retention job (P51.0).\n")
+	fmt.Fprintf(&b, "# TYPE dsh_twin_events_purged_total counter\n")
+	fmt.Fprintf(&b, "dsh_twin_events_purged_total %d\n", purged)
 	fmt.Fprintf(&b, "# HELP dsh_twin_export_redirect_total Export downloads redirected to object storage (P46.0).\n")
 	fmt.Fprintf(&b, "# TYPE dsh_twin_export_redirect_total counter\n")
 	fmt.Fprintf(&b, "dsh_twin_export_redirect_total %d\n", m.ExportRedirects())

@@ -71,6 +71,8 @@ type Server struct {
 	overviewCache        *overviewCache
 	exportPresignTTL     time.Duration
 	downloadTokens       *downloadTokenStore
+	archive              *archiveSettings
+	lastArchive          []archiveResult
 	ingestFallbackURL    string
 	ingestClient         *http.Client
 	patrolPendingTimeout time.Duration
@@ -128,6 +130,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/tenants/{id}", s.handleDeleteTenant)
 	mux.HandleFunc("GET /api/tenants/{id}/export", s.handleExportTenant)
 	mux.HandleFunc("GET /api/tenants/{id}/overview", s.handleTenantOverview)
+	mux.HandleFunc("GET /api/admin/archive/status", s.handleArchiveStatus)
+	mux.HandleFunc("POST /api/admin/archive/run", s.handleRunArchive)
 	mux.HandleFunc("POST /api/tenants/{id}/exports", s.handleCreateExportJob)
 	mux.HandleFunc("GET /api/tenants/{id}/exports", s.handleListExportJobs)
 	mux.HandleFunc("GET /api/tenants/{id}/exports/{exportId}", s.handleGetExportJob)

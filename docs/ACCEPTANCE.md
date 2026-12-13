@@ -1954,3 +1954,35 @@ SKIP  smoke (postgres)  (--quick)
 - 缓存命中率是**进程内累计值**，重启归零；跨副本需在 Prometheus 侧聚合。
 - `artifact_backend` 只区分 s3/directory，未细化到具体驱动。
 - 界面语言仍为中文单语，未做国际化。
+
+---
+
+# P51.0 验收记录（2026-12-13 傍晚）
+
+## 190. 事件归档与保留策略
+
+| 项 | 说明 | 证据 |
+|---|---|---|
+| 归档任务 | 每 `ARCHIVE_INTERVAL_SECONDS` 扫描，导出并删除超过保留期的事件 | 默认关闭（retention=0），实测开启后生效 |
+| 顺序安全 | 先导出产物再删除；导出失败不删、删除失败下次重试 | 代码 + 测试 |
+| 产物格式 | JSON Lines，写入 exports.Store（本地或 S3） | 实测 25 行 / 6566 字节 |
+| 管理接口 | `GET /api/admin/archive/status`、`POST /api/admin/archive/run`（均 admin） | `TestArchiveRunEndpoint` / `TestArchiveDisabled` / `TestArchiveRequiresAdmin` |
+| 审计 | `events.archive`（每租户）+ `events.archive.run` | 实测审计条目 |
+| 指标 | `dsh_twin_events_archived_total` / `dsh_twin_events_purged_total` | 实测 25/25 |
+| 端到端 | 35 条事件（10 新 + 25 旧）→ 归档 25、保留 10 | 真实 PG 实测 |
+| **修复的真实缺陷** | 用 `EventHistogram` 做存在性判断时被 400 桶上限截断，导致归档空转 | 改用 `EventSeverityCounts` |
+
+## 191. 回归
+
+| 项 | 结果 |
+|---|---|
+| `go test ./... -count=1` | ✅ 全绿 |
+| `golangci-lint` | ✅ 0 issues |
+| `make smoke` | ✅ **263/263** |
+
+## 192. 已知限制（P51.0）
+
+- 归档产物整体缓冲在内存后一次 PUT；超大保留窗口（千万级事件）需要改为分片上传。
+- 删除按 `DELETE ... WHERE occurred_at < cutoff` 执行，跨多个分区时是逐分区删除，仍是大事务。
+- 默认关闭，需要运维显式设置 `ARCHIVE_RETENTION_SECONDS`（建议 90 天 = 7776000）。
+- 未提供「从归档恢复」的工具。

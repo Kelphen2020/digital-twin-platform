@@ -109,6 +109,9 @@ func run() error {
 	server.RecoverInterruptedExportJobs(ctx)
 	server.StartExportRetention(ctx, 10*time.Minute)
 	server.StartExportReclaimer(ctx, 1*time.Minute)
+	server.SetArchiveJob(time.Duration(cfg.ArchiveRetentionSeconds)*time.Second,
+		time.Duration(cfg.ArchiveIntervalSeconds)*time.Second)
+	server.StartArchiveJob(ctx)
 	if cfg.RateStore == "postgres" {
 		if pg, ok := database.(*store.Postgres); ok {
 			server.SetRateStore(store.NewPostgresRateStore(pg))

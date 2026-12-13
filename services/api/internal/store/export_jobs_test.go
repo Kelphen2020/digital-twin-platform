@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -205,5 +206,68 @@ func TestEventSeverityCounts(t *testing.T) {
 	empty, emptyTotal, err := memory.EventSeverityCounts(ctx, base.Add(-48*time.Hour), base.Add(-24*time.Hour))
 	if err != nil || emptyTotal != 0 || len(empty) != 0 {
 		t.Fatalf("empty window: %+v total=%d err=%v", empty, emptyTotal, err)
+	}
+}
+
+// P51: archival export streams JSON lines and purge removes only expired events.
+func TestEventArchiveRoundTrip(t *testing.T) {
+	memory := store.NewMemory(2000)
+	memory.Seed(store.SeedCameras(), store.SeedAreas())
+	ctx := store.WithTenant(context.Background(), model.DefaultTenantID)
+
+	cameras, err := memory.ListCameras(ctx)
+	if err != nil || len(cameras) == 0 {
+		t.Fatalf("cameras: %v", err)
+	}
+	camera := cameras[0]
+	now := time.Now().UTC()
+	old := now.Add(-100 * 24 * time.Hour) // outside a 90-day retention
+	recent := now.Add(-1 * time.Hour)
+	events := []model.Event{
+		{ID: "evt_arch_old_1", CameraID: camera.ID, CameraCode: camera.Code, CameraName: camera.Name,
+			Type: "intrusion", Severity: "warn", OccurredAt: old, Status: "closed", TenantID: "default"},
+		{ID: "evt_arch_old_2", CameraID: camera.ID, CameraCode: camera.Code, CameraName: camera.Name,
+			Type: "loitering", Severity: "critical", OccurredAt: old.Add(time.Hour), Status: "new", TenantID: "default"},
+		{ID: "evt_arch_new", CameraID: camera.ID, CameraCode: camera.Code, CameraName: camera.Name,
+			Type: "intrusion", Severity: "info", OccurredAt: recent, Status: "new", TenantID: "default"},
+	}
+	if err := memory.CreateEvents(ctx, events); err != nil {
+		t.Fatalf("create events: %v", err)
+	}
+
+	cutoff := now.Add(-90 * 24 * time.Hour)
+	var buffer []byte
+	archived, err := memory.ExportEvents(ctx, "default",
+		time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), cutoff,
+		func(line []byte) error { buffer = append(buffer, line...); return nil })
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	if archived != 2 {
+		t.Fatalf("expected 2 archived events, got %d", archived)
+	}
+	lines := 0
+	for _, b := range buffer {
+		if b == '\n' {
+			lines++
+		}
+	}
+	if lines != 2 {
+		t.Fatalf("expected 2 JSON lines, got %d", lines)
+	}
+	if !strings.Contains(string(buffer), "evt_arch_old_1") || !strings.Contains(string(buffer), "evt_arch_old_2") {
+		t.Fatalf("archive missing old events: %s", string(buffer))
+	}
+	if strings.Contains(string(buffer), "evt_arch_new") {
+		t.Fatal("archive must not include events inside the retention window")
+	}
+
+	purged, err := memory.PurgeEventsBefore(ctx, "default", cutoff)
+	if err != nil || purged != 2 {
+		t.Fatalf("purge: %d %v", purged, err)
+	}
+	remaining, err := memory.ListEvents(ctx, model.EventFilter{Limit: 10})
+	if err != nil || len(remaining) != 1 || remaining[0].ID != "evt_arch_new" {
+		t.Fatalf("remaining events: %+v err=%v", remaining, err)
 	}
 }

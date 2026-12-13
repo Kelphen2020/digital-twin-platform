@@ -1807,3 +1807,54 @@ func truncateStatement(statement string) string {
 	}
 	return trimmed
 }
+
+// ExportEvents streams the tenant's events in [from, to) as JSON lines. It reads
+// in batches so a long window never materialises the whole result set (P51.0).
+func (p *Postgres) ExportEvents(ctx context.Context, tenantID string, from, to time.Time, write func([]byte) error) (int64, error) {
+	rows, err := p.pool.Query(ctx, `
+        SELECT id, camera_id, camera_code, camera_name, type, severity, confidence,
+               x, y, z, occurred_at, status, payload, closed_at, escalated_at,
+               re_escalated_at, tenant_id
+          FROM events
+         WHERE tenant_id = $3 AND occurred_at >= $1 AND occurred_at < $2
+         ORDER BY occurred_at`, from, to, tenantID)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+
+	var count int64
+	for rows.Next() {
+		var event model.Event
+		var payload []byte
+		if scanErr := rows.Scan(&event.ID, &event.CameraID, &event.CameraCode, &event.CameraName,
+			&event.Type, &event.Severity, &event.Confidence, &event.X, &event.Y, &event.Z,
+			&event.OccurredAt, &event.Status, &payload, &event.ClosedAt, &event.EscalatedAt,
+			&event.ReEscalatedAt, &event.TenantID); scanErr != nil {
+			return count, scanErr
+		}
+		if len(payload) > 0 {
+			_ = json.Unmarshal(payload, &event.Payload)
+		}
+		encoded, encodeErr := json.Marshal(event)
+		if encodeErr != nil {
+			return count, encodeErr
+		}
+		encoded = append(encoded, '\n')
+		if writeErr := write(encoded); writeErr != nil {
+			return count, writeErr
+		}
+		count++
+	}
+	return count, rows.Err()
+}
+
+// PurgeEventsBefore deletes the tenant's events older than the cutoff. With a
+// partitioned table this only touches the affected monthly partitions (P51.0).
+func (p *Postgres) PurgeEventsBefore(ctx context.Context, tenantID string, before time.Time) (int64, error) {
+	tag, err := p.pool.Exec(ctx, `DELETE FROM events WHERE tenant_id = $1 AND occurred_at < $2`, tenantID, before)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
+}
