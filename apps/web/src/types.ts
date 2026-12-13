@@ -862,6 +862,14 @@ export interface TenantOverview {
     bus_next_offset: number
     ws_clients: number
     store_mode: string
+    /** P50：产物后端类型（s3 / directory / unknown）。 */
+    artifact_backend: string
+    /** P50：预签名直传次数。 */
+    download_redirects: number
+    cache_hit_rate: number
+    cache_hits: number
+    cache_requests: number
+    overview_cache_ttl_seconds: number
   }
   recent_hourly: Array<{ hour: string; count: number }>
 }

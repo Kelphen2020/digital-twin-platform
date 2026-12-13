@@ -115,6 +115,13 @@ type healthOverview struct {
 	BusNext   int64  `json:"bus_next_offset"`
 	WSClents  int    `json:"ws_clients"`
 	StoreMode string `json:"store_mode"`
+	// P50: capabilities added after the panel was first built.
+	ArtifactBackend   string  `json:"artifact_backend"`
+	DownloadRedirects int64   `json:"download_redirects"`
+	CacheHitRate      float64 `json:"cache_hit_rate"`
+	CacheHits         int64   `json:"cache_hits"`
+	CacheRequests     int64   `json:"cache_requests"`
+	OverviewCacheTTL  int     `json:"overview_cache_ttl_seconds"`
 }
 
 // handleTenantOverview is GET /api/tenants/{id}/overview (P37.0).
@@ -256,9 +263,21 @@ func (s *Server) buildTenantOverview(r *http.Request, tenantID, windowName strin
 	}
 
 	overview.Exports.Artifacts = s.exportState().artifacts.Describe()
+	overview.Health.ArtifactBackend = artifactBackendKind(overview.Exports.Artifacts)
 	overview.Health.WSClents = s.hub.Clients()
 	overview.Health.StoreMode = storeModeName(s.store)
 	overview.Health.BusDriver = "none"
+	// P50: surface the newer performance/security features in the panel.
+	overview.Health.DownloadRedirects = s.metrics.ExportRedirects()
+	hits, calls := s.metrics.OverviewCacheStats()
+	overview.Health.CacheHits = hits
+	overview.Health.CacheRequests = calls
+	if calls > 0 {
+		overview.Health.CacheHitRate = float64(hits) / float64(calls)
+	}
+	if s.overviewCache != nil {
+		overview.Health.OverviewCacheTTL = int(s.overviewCache.ttl.Seconds())
+	}
 	if s.bus != nil {
 		status := s.bus.Status()
 		if status.Driver != "" {
@@ -295,4 +314,16 @@ func (s *Server) buildOverviewSeries(ctx context.Context, from, to time.Time, bu
 		})
 	}
 	return points
+}
+
+// artifactBackendKind maps a backend description to a short kind for the UI.
+func artifactBackendKind(describe string) string {
+	switch {
+	case strings.HasPrefix(describe, "s3:"):
+		return "s3"
+	case strings.HasPrefix(describe, "dir:"):
+		return "directory"
+	default:
+		return "unknown"
+	}
 }

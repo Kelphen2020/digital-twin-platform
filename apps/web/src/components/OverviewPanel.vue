@@ -210,6 +210,13 @@ onUnmounted(() => {
               <li><span>总线偏移</span><strong>{{ overview.health.bus_next_offset }}</strong></li>
               <li><span>ingest 接收</span><strong>{{ overview.ingest.accepted }}</strong></li>
               <li><span>导出产物</span><strong class="mono">{{ overview.exports.artifacts }}</strong></li>
+              <li v-if="overview.health.artifact_backend === 's3'">
+                <span>直传下载</span><strong>{{ overview.health.download_redirects }} 次</strong>
+              </li>
+              <li v-if="overview.health.overview_cache_ttl_seconds > 0">
+                <span>概览缓存</span>
+                <strong>{{ Math.round(overview.health.cache_hit_rate * 100) }}%（{{ overview.health.cache_hits }}/{{ overview.health.cache_requests }}）</strong>
+              </li>
             </ul>
           </section>
         </div>

@@ -1925,3 +1925,32 @@ SKIP  smoke (postgres)  (--quick)
 - 主键变为 `(id, occurred_at)`：按 `id` 单列查询仍走索引，但「主键唯一性」语义变为组合唯一。
 - 迁移会重写整张 `events` 表（5 万行约数秒），百万级大表需在维护窗口执行。
 - 未做自动归档/清理任务，仅提供 `DETACH PARTITION` 的运维路径。
+
+---
+
+# P50.0 验收记录（2026-12-13 傍晚）
+
+## 187. 前端版本对齐与能力可视化
+
+| 项 | 说明 | 证据 |
+|---|---|---|
+| 版本同步 | 前端 P41.0 → **P50.0**（index.html / package.json / TopBar / 登录页） | 页面标题实测 |
+| 能力字段 | 概览 `health` 新增 `artifact_backend`、`download_redirects`、`cache_hit_rate`、`cache_hits`、`cache_requests`、`overview_cache_ttl_seconds` | 接口实测 |
+| 面板展示 | 「运行状态」新增「直传下载」「概览缓存」两行（按条件显示） | 实测：`概览缓存=50%（2/4）` |
+| 向后兼容 | 仅新增字段，旧客户端不受影响 | 既有 overview 测试全绿 |
+| 前端构建 | typecheck / lint / build 全绿 | — |
+
+## 188. 回归
+
+| 项 | 结果 |
+|---|---|
+| `go test ./... -count=1` | ✅ 全绿 |
+| `golangci-lint` | ✅ 0 issues |
+| `make smoke` | ✅ **263/263** |
+| 前端 | ✅ typecheck / lint / build |
+
+## 189. 已知限制（P50.0）
+
+- 缓存命中率是**进程内累计值**，重启归零；跨副本需在 Prometheus 侧聚合。
+- `artifact_backend` 只区分 s3/directory，未细化到具体驱动。
+- 界面语言仍为中文单语，未做国际化。
