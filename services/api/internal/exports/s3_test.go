@@ -3,9 +3,11 @@ package exports_test
 import (
 	"errors"
 	"io"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"digital-twin-platform/api/internal/exports"
 )
@@ -87,5 +89,74 @@ func TestS3StoreRejectsBadConfig(t *testing.T) {
 		if _, err := exports.NewS3(cfg); err == nil {
 			t.Fatalf("case %d should be rejected", i)
 		}
+	}
+}
+
+// TestS3PresignedGet verifies the presigned URL is actually usable end to end:
+// the server checks the signature, so a bad signature would return 403 (P46.0).
+func TestS3PresignedGet(t *testing.T) {
+	endpoint := os.Getenv("EXPORT_S3_TEST_ENDPOINT")
+	if endpoint == "" {
+		t.Skip("EXPORT_S3_TEST_ENDPOINT not set; skipping S3 presign test")
+	}
+	bucket := os.Getenv("EXPORT_S3_TEST_BUCKET")
+	if bucket == "" {
+		bucket = "dtp-test"
+	}
+	store, err := exports.NewS3(exports.S3Config{
+		Endpoint:  endpoint,
+		Bucket:    bucket,
+		Prefix:    "presign",
+		AccessKey: os.Getenv("EXPORT_S3_TEST_ACCESS_KEY"),
+		SecretKey: os.Getenv("EXPORT_S3_TEST_SECRET_KEY"),
+		PathStyle: true,
+	})
+	if err != nil {
+		t.Fatalf("new store: %v", err)
+	}
+	if err := store.EnsureBucket(); err != nil {
+		t.Fatalf("ensure bucket: %v", err)
+	}
+	payload := []byte(`{"presigned":true}`)
+	if _, err := store.Write("exp_presign", payload); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Remove("exp_presign") })
+
+	// The API layer accepts an interface; make sure S3Store satisfies it.
+	presigner, ok := interface{}(store).(exports.Presigner)
+	if !ok {
+		t.Fatal("S3Store must implement exports.Presigner")
+	}
+	signed, err := presigner.PresignGet("exp_presign", 2*time.Minute)
+	if err != nil {
+		t.Fatalf("presign: %v", err)
+	}
+	if !strings.Contains(signed, "X-Amz-Signature=") {
+		t.Fatalf("presigned URL missing signature: %s", signed)
+	}
+
+	resp, err := http.Get(signed) //nolint:gosec // test URL built by the code under test
+	if err != nil {
+		t.Fatalf("get presigned: %v", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("presigned GET status %d: %s", resp.StatusCode, body)
+	}
+	if string(body) != string(payload) {
+		t.Fatalf("presigned content mismatch: %q", body)
+	}
+
+	// A tampered signature must be rejected by the server.
+	tampered := strings.Replace(signed, "X-Amz-Signature=", "X-Amz-Signature=00", 1)
+	badResp, err := http.Get(tampered) //nolint:gosec
+	if err != nil {
+		t.Fatalf("get tampered: %v", err)
+	}
+	defer badResp.Body.Close()
+	if badResp.StatusCode == http.StatusOK {
+		t.Fatal("tampered signature must not be accepted")
 	}
 }

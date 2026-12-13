@@ -271,6 +271,17 @@ func (s *Server) handleDownloadExportJob(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	state := s.exportState()
+	// P46: when the backend can presign, redirect the client straight to object
+	// storage instead of proxying the bytes through the API.
+	if presigner, ok := state.artifacts.(exports.Presigner); ok {
+		if direct, presignErr := presigner.PresignGet(job.ID, s.exportPresignTTL); presignErr == nil && direct != "" {
+			s.metrics.RecordExportRedirect()
+			w.Header().Set("Location", direct)
+			w.Header().Set("Cache-Control", "no-store")
+			w.WriteHeader(http.StatusFound)
+			return
+		}
+	}
 	reader, size, err := state.artifacts.Read(job.ID)
 	if err != nil {
 		if errors.Is(err, exports.ErrNotFound) {
@@ -288,6 +299,14 @@ func (s *Server) handleDownloadExportJob(w http.ResponseWriter, r *http.Request)
 	}
 	w.WriteHeader(http.StatusOK)
 	_, _ = io.Copy(w, reader)
+}
+
+// SetExportPresignTTL configures how long presigned download URLs stay valid.
+func (s *Server) SetExportPresignTTL(ttl time.Duration) {
+	if ttl <= 0 {
+		ttl = 10 * time.Minute
+	}
+	s.exportPresignTTL = ttl
 }
 
 // handleDeleteExportJob is DELETE /api/tenants/{id}/exports/{exportId}.

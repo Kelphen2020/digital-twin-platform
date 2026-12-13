@@ -43,6 +43,8 @@ type Metrics struct {
 	exportPurgedMu sync.Mutex
 	exportPurged   int64
 
+	exportRedirect atomic.Int64
+
 	overviewCacheMu    sync.Mutex
 	overviewCacheHits  int64
 	overviewCacheCalls int64
@@ -126,6 +128,12 @@ func (m *Metrics) TenantCameras() map[string]int64 {
 	}
 	return out
 }
+
+// RecordExportRedirect counts one download served by a presigned redirect (P46.0).
+func (m *Metrics) RecordExportRedirect() { m.exportRedirect.Add(1) }
+
+// ExportRedirects returns how many downloads were redirected to object storage.
+func (m *Metrics) ExportRedirects() int64 { return m.exportRedirect.Load() }
 
 // RecordOverviewCache counts one overview request and whether it was a cache hit
 // (P45.0).
@@ -333,6 +341,9 @@ func (m *Metrics) Text(wsClients, onlineCameras int) string {
 	for _, tenant := range cameraKeys {
 		fmt.Fprintf(&b, "dsh_twin_tenant_cameras_online{tenant=%q} %d\n", tenant, cameras[tenant])
 	}
+	fmt.Fprintf(&b, "# HELP dsh_twin_export_redirect_total Export downloads redirected to object storage (P46.0).\n")
+	fmt.Fprintf(&b, "# TYPE dsh_twin_export_redirect_total counter\n")
+	fmt.Fprintf(&b, "dsh_twin_export_redirect_total %d\n", m.ExportRedirects())
 	hits, calls := m.OverviewCacheStats()
 	b.WriteString("# HELP dsh_twin_overview_cache_hits_total Overview requests served from the TTL cache (P45.0).\n")
 	b.WriteString("# TYPE dsh_twin_overview_cache_hits_total counter\n")

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -290,4 +291,65 @@ func (s *S3Store) EnsureBucket() error {
 		return nil
 	}
 	return fmt.Errorf("create bucket %s: status %d", s.cfg.Bucket, resp.StatusCode)
+}
+
+// Presigner is implemented by artifact stores that can hand out a time-limited
+// direct download URL, letting the API redirect instead of proxying bytes (P46.0).
+type Presigner interface {
+	// PresignGet returns a URL that serves the artifact for ttl.
+	PresignGet(jobID string, ttl time.Duration) (string, error)
+}
+
+// PresignGet builds a SigV4 query-string signed GET URL for the artifact.
+func (s *S3Store) PresignGet(jobID string, ttl time.Duration) (string, error) {
+	key, err := s.objectKey(jobID)
+	if err != nil {
+		return "", err
+	}
+	if ttl <= 0 {
+		ttl = 10 * time.Minute
+	}
+	if ttl > 7*24*time.Hour {
+		ttl = 7 * 24 * time.Hour // SigV4 maximum
+	}
+	u := s.objectURL(key)
+	now := time.Now().UTC()
+	amzDate := now.Format("20060102T150405Z")
+	shortDate := now.Format("20060102")
+	scope := shortDate + "/" + s.cfg.Region + "/s3/aws4_request"
+
+	query := u.Query()
+	query.Set("X-Amz-Algorithm", "AWS4-HMAC-SHA256")
+	query.Set("X-Amz-Credential", s.cfg.AccessKey+"/"+scope)
+	query.Set("X-Amz-Date", amzDate)
+	query.Set("X-Amz-Expires", strconv.FormatInt(int64(ttl.Seconds()), 10))
+	query.Set("X-Amz-SignedHeaders", "host")
+	// Canonical query string must be sorted by key (url.Values.Encode does this).
+	canonicalQuery := query.Encode()
+
+	canonicalRequest := strings.Join([]string{
+		http.MethodGet,
+		u.EscapedPath(),
+		canonicalQuery,
+		"host:" + u.Host + "\n",
+		"host",
+		"UNSIGNED-PAYLOAD",
+	}, "\n")
+
+	stringToSign := strings.Join([]string{
+		"AWS4-HMAC-SHA256",
+		amzDate,
+		scope,
+		hexSHA256([]byte(canonicalRequest)),
+	}, "\n")
+
+	signingKey := hmacSHA256([]byte("AWS4"+s.cfg.SecretKey), shortDate)
+	signingKey = hmacSHA256(signingKey, s.cfg.Region)
+	signingKey = hmacSHA256(signingKey, "s3")
+	signingKey = hmacSHA256(signingKey, "aws4_request")
+	signature := hex.EncodeToString(hmacSHA256(signingKey, stringToSign))
+
+	query.Set("X-Amz-Signature", signature)
+	u.RawQuery = query.Encode()
+	return u.String(), nil
 }

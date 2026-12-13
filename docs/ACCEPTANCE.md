@@ -1800,3 +1800,34 @@ SKIP  smoke (postgres)  (--quick)
 - 缓存为进程内，多副本各自独立；跨副本一致性依赖 TTL 到期。
 - 看板数字最坏落后 5 秒；需要强实时可传 `?refresh=1`。
 - 未做「写入后主动失效」（ingest 量大时失效风暴更糟，TTL 更稳）。
+
+---
+
+# P46.0 验收记录（2026-12-13 下午）
+
+## 175. 导出下载预签名直传
+
+| 项 | 说明 | 证据 |
+|---|---|---|
+| 接口变更 | 产物支持预签名时返回 `302` + `Location`，API 不再转发字节 | 实测响应头（含 `<redacted>` 签名的完整 URL） |
+| 预签名实现 | `exports.Presigner` + `S3Store.PresignGet()`，SigV4 query-string 签名 | `TestS3PresignedGet`（真实 MinIO） |
+| 端到端 | 跟随重定向下载 HTTP 200、3865 字节、内容完整、1 次跳转 | 实测 |
+| 篡改防护 | 修改签名后对象存储拒绝 | `TestS3PresignedGet` 断言非 200 |
+| 回退 | 本地目录后端不实现 `Presigner`，走原流式路径 | 代码 + 既有导出测试 |
+| 可配置 | `EXPORT_PRESIGN_SECONDS`（默认 600，上限 7 天） | `config` + `.env.example` |
+| 指标 | `dsh_twin_export_redirect_total` | `/metrics` 实测计数 2 |
+| 直连延迟 | 预签名直连 1.6–1.7 ms | 5 次采样 |
+
+## 176. 回归
+
+| 项 | 结果 |
+|---|---|
+| `go test ./... -count=1` | ✅ 全绿 |
+| `golangci-lint` | ✅ 0 issues |
+| `make smoke` | ✅ **263/263** |
+
+## 177. 已知限制（P46.0）
+
+- 预签名 URL 在有效期内可被任意持有者下载（无单次使用限制）。
+- 仅 S3 后端支持；共享目录后端仍经 API 转发。
+- 前端目前用 `fetch` + Blob 下载，遇到 302 会自动跟随；若改用 `window.open` 需注意不要携带 `Authorization` 头（预签名 URL 不需要）。
