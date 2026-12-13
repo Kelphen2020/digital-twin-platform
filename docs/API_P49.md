@@ -23,7 +23,16 @@
 - 顺序严格为：改名旧表 → 建分区父表 → **先建分区** → 再复制数据 → 删除旧表。
 - 幂等：若 `events` 已是分区表则直接返回；复制步骤以「旧表是否存在」为守卫。
 
-## 关键工程问题：pgx 的多语句批次
+## 关键工程问题 1：外键依赖
+
+`event_actions` 与 `orders` 通过 `REFERENCES events(id)` 指向旧表。PG 的分区表**不能**作为
+单列外键的目标（主键变为 `(id, occurred_at)`）。迁移先 `DROP CONSTRAINT`，再改名旧表，
+否则 `DROP TABLE events_unpartitioned` 会报
+`cannot drop table ... because other objects depend on it`（CI 实测）。
+
+移除外键后由应用层保证一致性：API 始终按 `id + tenant_id` 操作，删除事件时显式处理关联行。
+
+## 关键工程问题 2：pgx 的多语句批次
 
 第一版迁移通过了空库测试，但在**有 5 万行历史数据的库上失败**：
 `no partition of relation "events" found for row`。

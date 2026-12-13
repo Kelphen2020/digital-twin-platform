@@ -25,6 +25,12 @@ BEGIN
          WHERE c.relname = 'events'
     ) INTO already_partitioned;
     IF NOT already_partitioned THEN
+        -- event_actions/orders reference events(id). A partitioned table cannot be
+        -- the target of a single-column FK (the PK becomes (id, occurred_at)), so
+        -- the constraints are dropped here and NOT re-created: the API always joins
+        -- by id within a tenant and already cascades deletes explicitly.
+        ALTER TABLE event_actions DROP CONSTRAINT IF EXISTS event_actions_event_id_fkey;
+        ALTER TABLE orders        DROP CONSTRAINT IF EXISTS orders_event_id_fkey;
         ALTER TABLE events RENAME TO events_unpartitioned;
         CREATE TABLE events (
             id              text NOT NULL,
@@ -183,7 +189,7 @@ BEGIN
                x, y, z, occurred_at, status, payload, closed_at, escalated_at,
                re_escalated_at, tenant_id
           FROM events_unpartitioned;
-        DROP TABLE events_unpartitioned;
+        DROP TABLE events_unpartitioned CASCADE;
     END IF;
 END
 $$;

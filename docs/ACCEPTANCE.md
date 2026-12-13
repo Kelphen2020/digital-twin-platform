@@ -1909,6 +1909,7 @@ SKIP  smoke (postgres)  (--quick)
 | **修复的真实缺陷** | pgx 多语句批次导致同批次内新建分区的对 INSERT 不可见 → 历史数据迁移必然失败 | 新增 `-- migrate:split` + `Store.execStatements()` 逐条执行 |
 | SQL 分割器 | 正确处理字符串/`$tag$` 块/注释/转义引号/无末尾分号 | `TestSplitSQLStatements` 8 子测试全 PASS |
 | PG 契约测试 | 分区后全部通过 | `PG_TEST_URL=... go test ./internal/store/` |
+| **修复的真实缺陷 2** | `event_actions`/`orders` 的外键指向旧 `events` 表，导致 DROP 失败（CI 实测报错） | 迁移先 `DROP CONSTRAINT` 再改名；本地完整 CI（含 PG）8 阶段全 PASS |
 
 ## 185. 回归
 
