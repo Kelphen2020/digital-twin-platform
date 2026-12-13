@@ -51,6 +51,7 @@ type Config struct {
 	ExportS3PathStyle           bool
 	OverviewCacheSeconds        int
 	ExportPresignSeconds        int
+	ExportDownloadTokenSeconds  int
 	ReplicaID                   string
 	ExportHeartbeatSeconds      int
 }
@@ -98,6 +99,7 @@ func Load() Config {
 		ExportS3PathStyle:           envBool("EXPORT_S3_PATH_STYLE", true),
 		OverviewCacheSeconds:        envInt("OVERVIEW_CACHE_SECONDS", 5),
 		ExportPresignSeconds:        envInt("EXPORT_PRESIGN_SECONDS", 600),
+		ExportDownloadTokenSeconds:  envInt("EXPORT_DOWNLOAD_TOKEN_SECONDS", 300),
 		ReplicaID:                   env("REPLICA_ID", ""),
 		ExportHeartbeatSeconds:      envInt("EXPORT_HEARTBEAT_SECONDS", 10),
 	}

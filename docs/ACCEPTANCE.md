@@ -1831,3 +1831,34 @@ SKIP  smoke (postgres)  (--quick)
 - 预签名 URL 在有效期内可被任意持有者下载（无单次使用限制）。
 - 仅 S3 后端支持；共享目录后端仍经 API 转发。
 - 前端目前用 `fetch` + Blob 下载，遇到 302 会自动跟随；若改用 `window.open` 需注意不要携带 `Authorization` 头（预签名 URL 不需要）。
+
+---
+
+# P47.0 验收记录（2026-12-13 下午）
+
+## 178. 一次性下载令牌
+
+| 项 | 说明 | 证据 |
+|---|---|---|
+| 新路由 | `GET /api/tenants/{id}/exports/{exportId}/download/{token}`，无需 Bearer、仅供单次使用 | 实测 |
+| 签发 | 鉴权通过后 302 到带随机 token 的路径（24 字节随机） | 实测 Location 路径 |
+| 消费即毁 | 首次使用后立即删除，重放返回 403 | 实测：第一次 200/3830B，第二次 403 |
+| 伪造防护 | 不存在的 token 返回 403 | 实测 |
+| 租户绑定 | token 绑定 tenant_id + export_id，跨租户 403 | `TestOneShotDownloadRejectsWrongTenant` |
+| 中间件收窄 | 仅精确路径形状放行，其余接口鉴权不变 | `isOneShotDownloadPath` + 既有 401/403 测试 |
+| 可配置/可关闭 | `EXPORT_DOWNLOAD_TOKEN_SECONDS`（默认 300，0 = 回退 P46 直链） | `config` + `.env.example` |
+| 前端 | `fetch` 默认跟随 302，无需改动 | 代码评审 |
+
+## 179. 回归
+
+| 项 | 结果 |
+|---|---|
+| `go test ./... -count=1` | ✅ 全绿 |
+| `golangci-lint` | ✅ 0 issues |
+| `make smoke` | ✅ **263/263** |
+
+## 180. 已知限制（P47.0）
+
+- Token 存于签发进程内存：多副本部署时，**重定向必须回到同一实例**（当前默认如此，因为链接是相对路径且由同一进程签发）。
+- 未做「下载审计日志」（可后续在 `tenant.export.download` 记录）。
+- 未限制单 IP 下载次数（可加，但会与代理/负载均衡场景冲突）。

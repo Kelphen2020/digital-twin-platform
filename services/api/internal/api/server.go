@@ -70,6 +70,7 @@ type Server struct {
 	exportHeartbeat      int
 	overviewCache        *overviewCache
 	exportPresignTTL     time.Duration
+	downloadTokens       *downloadTokenStore
 	ingestFallbackURL    string
 	ingestClient         *http.Client
 	patrolPendingTimeout time.Duration
@@ -131,6 +132,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tenants/{id}/exports", s.handleListExportJobs)
 	mux.HandleFunc("GET /api/tenants/{id}/exports/{exportId}", s.handleGetExportJob)
 	mux.HandleFunc("GET /api/tenants/{id}/exports/{exportId}/download", s.handleDownloadExportJob)
+	mux.HandleFunc("GET /api/tenants/{id}/exports/{exportId}/download/{token}", s.handleDownloadExportWithToken)
 	mux.HandleFunc("DELETE /api/tenants/{id}/exports/{exportId}", s.handleDeleteExportJob)
 	mux.HandleFunc("POST /api/tenants/{id}/exports/purge", s.handlePurgeExportJobs)
 	mux.HandleFunc("GET /api/areas", s.handleAreas)
@@ -236,6 +238,13 @@ func (s *Server) broadcastStats() {
 	}})
 }
 
+// isOneShotDownloadPath matches /api/tenants/{id}/exports/{exportId}/download/{token}.
+func isOneShotDownloadPath(path string) bool {
+	segments := strings.Split(strings.Trim(path, "/"), "/")
+	return len(segments) == 7 && segments[0] == "api" && segments[1] == "tenants" &&
+		segments[3] == "exports" && segments[5] == "download" && segments[6] != ""
+}
+
 // authenticate resolves the caller: JWT for users, an optional shared header
 // for the machine ingest endpoint, and an implicit admin when auth is off.
 func (s *Server) authenticate(next http.Handler) http.Handler {
@@ -270,6 +279,13 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 					return
 				}
 			}
+			next.ServeHTTP(w, r)
+			return
+		}
+		// P47: one-shot download links carry their credential in the path, so they
+		// bypass the bearer-token check (the token itself is verified+burnt by the
+		// handler). Scoped to the exact route shape to avoid widening auth.
+		if isOneShotDownloadPath(path) {
 			next.ServeHTTP(w, r)
 			return
 		}

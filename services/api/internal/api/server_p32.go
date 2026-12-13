@@ -271,6 +271,17 @@ func (s *Server) handleDownloadExportJob(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	state := s.exportState()
+	// P47: with one-shot tokens enabled, hand out a single-use URL instead of the
+	// replayable presigned link. The token endpoint re-checks auth-free validity.
+	if s.downloadTokens != nil && s.downloadTokens.active() {
+		if token, _ := s.downloadTokens.issue(job.TenantID, job.ID); token != "" {
+			oneShot := "/api/tenants/" + job.TenantID + "/exports/" + job.ID + "/download/" + token
+			w.Header().Set("Location", oneShot)
+			w.Header().Set("Cache-Control", "no-store")
+			w.WriteHeader(http.StatusFound)
+			return
+		}
+	}
 	// P46: when the backend can presign, redirect the client straight to object
 	// storage instead of proxying the bytes through the API.
 	if presigner, ok := state.artifacts.(exports.Presigner); ok {
@@ -519,4 +530,63 @@ func (s *Server) StartExportReclaimer(ctx context.Context, interval time.Duratio
 			}
 		}
 	}()
+}
+
+// handleDownloadExportWithToken is GET /api/tenants/{id}/exports/{exportId}/download/{token}.
+// The path token IS the credential (it was issued to an authenticated admin and
+// is consumed on first use), so this route is allow-listed in the middleware.
+func (s *Server) handleDownloadExportWithToken(w http.ResponseWriter, r *http.Request) {
+	tenantID := r.PathValue("id")
+	exportID := r.PathValue("exportId")
+	token := r.PathValue("token")
+	if s.downloadTokens == nil || !s.downloadTokens.consume(token, tenantID, exportID) {
+		writeError(w, http.StatusForbidden, "invalid_download_token", "download link is invalid or already used")
+		return
+	}
+	job, ok, err := s.store.GetExportJob(r.Context(), exportID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
+		return
+	}
+	if !ok || job.TenantID != tenantID || job.Status != model.ExportDone {
+		writeError(w, http.StatusNotFound, "export_not_found", "export artifact is not available")
+		return
+	}
+	s.serveExportArtifact(w, r, job)
+}
+
+// serveExportArtifact streams or redirects one finished artifact.
+func (s *Server) serveExportArtifact(w http.ResponseWriter, r *http.Request, job model.ExportJob) {
+	state := s.exportState()
+	if presigner, ok := state.artifacts.(exports.Presigner); ok {
+		if direct, presignErr := presigner.PresignGet(job.ID, s.exportPresignTTL); presignErr == nil && direct != "" {
+			s.metrics.RecordExportRedirect()
+			w.Header().Set("Location", direct)
+			w.Header().Set("Cache-Control", "no-store")
+			w.WriteHeader(http.StatusFound)
+			return
+		}
+	}
+	reader, size, err := state.artifacts.Read(job.ID)
+	if err != nil {
+		if errors.Is(err, exports.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "export_not_found", "export artifact is missing")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
+		return
+	}
+	defer reader.Close()
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="tenant-`+job.TenantID+`-`+job.ID+`.json"`)
+	if size > 0 {
+		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+	}
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.Copy(w, reader)
+}
+
+// SetDownloadTokenTTL configures one-shot download links (0 disables them).
+func (s *Server) SetDownloadTokenTTL(ttl time.Duration) {
+	s.downloadTokens = newDownloadTokenStore(ttl)
 }

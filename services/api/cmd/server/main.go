@@ -101,6 +101,7 @@ func run() error {
 	server.SetReplicaIdentity(replicaID, cfg.ExportHeartbeatSeconds)
 	server.SetOverviewCacheTTL(time.Duration(cfg.OverviewCacheSeconds) * time.Second)
 	server.SetExportPresignTTL(time.Duration(cfg.ExportPresignSeconds) * time.Second)
+	server.SetDownloadTokenTTL(time.Duration(cfg.ExportDownloadTokenSeconds) * time.Second)
 	if cfg.OverviewCacheSeconds > 0 {
 		log.Printf("api: overview cache ttl=%ds", cfg.OverviewCacheSeconds)
 	}
