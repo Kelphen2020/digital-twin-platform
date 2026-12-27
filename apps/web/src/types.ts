@@ -946,7 +946,7 @@ export interface ReplayFeedItem {
   receivedAt: number
 }
 
-export type SidebarTab = 'events' | 'stats' | 'orders' | 'duty' | 'settings' | 'audit' | 'bus' | 'users' | 'tenant' | 'overview' | 'wall' | 'integrations' | 'governance' | 'playbooks' | 'search' | 'ops'
+export type SidebarTab = 'events' | 'stats' | 'orders' | 'duty' | 'settings' | 'audit' | 'bus' | 'users' | 'tenant' | 'overview' | 'wall' | 'integrations' | 'governance' | 'playbooks' | 'search' | 'ops' | 'reports'
 
 /** GET /api/tenants/{id}/overview 的响应（P37.0 内嵌运维面板）。 */
 export interface TenantOverview {
@@ -1521,4 +1521,48 @@ export interface RecordingIntegrity {
   totals: Record<string, unknown>
   tickets_created?: number
   tickets?: DeviceTicket[]
+}
+
+
+/** P62：报表目录项。 */
+export interface ReportCatalogItem {
+  type: string
+  label: string
+  description: string
+  sheets: string[]
+}
+
+export interface ReportSchedule {
+  enabled: boolean
+  frequency: 'weekly' | 'monthly' | string
+  weekday: number
+  day_of_month: number
+  hour: number
+  minute: number
+  format: 'generic' | 'feishu' | string
+  webhook_url: string
+  last_run_at?: string | null
+  next_run_at?: string | null
+  updated_at?: string | null
+  updated_by?: string
+}
+
+export interface ReportRun {
+  id: string
+  report_type: 'weekly' | 'monthly' | string
+  title: string
+  period_from: string
+  period_to: string
+  generated_at: string
+  triggered_by: string
+  actor?: string
+  format: string
+  webhook_url?: string
+  status: 'sent' | 'failed' | 'skipped' | string
+  http_status?: number
+  error?: string
+  filename: string
+  size_bytes: number
+  has_file: boolean
+  summary?: Record<string, unknown>
 }

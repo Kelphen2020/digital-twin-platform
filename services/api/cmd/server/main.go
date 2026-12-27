@@ -118,6 +118,7 @@ func run() error {
 	server.SetArchiveJob(time.Duration(cfg.ArchiveRetentionSeconds)*time.Second,
 		time.Duration(cfg.ArchiveIntervalSeconds)*time.Second)
 	server.StartArchiveJob(ctx)
+	server.StartReportScheduler(ctx, 30*time.Second)
 	if cfg.RateStore == "postgres" {
 		if pg, ok := database.(*store.Postgres); ok {
 			server.SetRateStore(store.NewPostgresRateStore(pg))

@@ -4866,3 +4866,17 @@ dd {
 .ops-modal .rules-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 8px; }
 .ops-modal .rules-grid label { display: flex; flex-direction: column; gap: 2px; font-size: 10px; color: #94a3b8; }
 .ops-modal .rules-grid input, .ops-modal .rules-grid select { padding: 3px 5px; font-size: 11px; border-radius: 6px; background: rgba(2, 6, 23, 0.7); color: #e2e8f0; border: 1px solid rgba(148, 163, 184, 0.25); }
+
+/* ================= P62: reports / xlsx ================= */
+.reports-panel { padding: 10px 12px 16px; }
+.reports-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 8px; margin: 4px 0; }
+.reports-form label { display: flex; flex-direction: column; gap: 2px; font-size: 10px; color: #94a3b8; }
+.reports-form label.reports-wide { grid-column: 1 / -1; }
+.reports-form label.reports-check { flex-direction: row; align-items: center; gap: 4px; font-size: 11px; color: #cbd5f5; }
+.reports-form input, .reports-form select { padding: 3px 5px; font-size: 11px; border-radius: 6px; background: rgba(2, 6, 23, 0.7); color: #e2e8f0; border: 1px solid rgba(148, 163, 184, 0.25); }
+.reports-form input[type='checkbox'] { width: auto; }
+.reports-runs { display: flex; flex-direction: column; gap: 4px; }
+.reports-run { padding: 5px 6px; border-radius: 7px; background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(148, 163, 184, 0.18); font-size: 10px; }
+.reports-run-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.reports-run-head strong { font-size: 11px; color: #e2e8f0; }
+.reports-run p { margin: 2px 0; }

@@ -226,6 +226,7 @@ func (p *Postgres) DeleteTenant(ctx context.Context, id string) (map[string]int,
 		{"event_feedback", `SELECT count(*) FROM event_feedback WHERE tenant_id=$1`, `DELETE FROM event_feedback WHERE tenant_id=$1`},
 		{"event_snapshots", `SELECT count(*) FROM event_snapshots WHERE tenant_id=$1`, `DELETE FROM event_snapshots WHERE tenant_id=$1`},
 		{"camera_quality_checks", `SELECT count(*) FROM camera_quality_checks WHERE tenant_id=$1`, `DELETE FROM camera_quality_checks WHERE tenant_id=$1`},
+		{"report_runs", `SELECT count(*) FROM report_runs WHERE tenant_id=$1`, `DELETE FROM report_runs WHERE tenant_id=$1`},
 		{"camera_maintenance", `SELECT count(*) FROM camera_maintenance WHERE tenant_id=$1`, `DELETE FROM camera_maintenance WHERE tenant_id=$1`},
 		{"device_tickets", `SELECT count(*) FROM device_tickets WHERE tenant_id=$1`, `DELETE FROM device_tickets WHERE tenant_id=$1`},
 		{"playbook_runs", `SELECT count(*) FROM playbook_runs WHERE tenant_id=$1`, `DELETE FROM playbook_runs WHERE tenant_id=$1`},
@@ -3002,4 +3003,86 @@ func (p *Postgres) UpdateDeviceTicket(ctx context.Context, ticket model.DeviceTi
 		return false, err
 	}
 	return tag.RowsAffected() > 0, nil
+}
+
+// ---- P62.0: report runs ----------------------------------------------------
+
+const reportRunColumns = `id, tenant_id, report_type, title, period_from, period_to, generated_at, triggered_by, actor,
+       format, webhook_url, status, http_status, error, filename, size_bytes, summary, (xlsx IS NOT NULL)`
+
+func scanReportRun(row rowScanner, withFile bool) (model.ReportRun, error) {
+	var run model.ReportRun
+	var summaryJSON []byte
+	dest := []any{&run.ID, &run.TenantID, &run.ReportType, &run.Title, &run.PeriodFrom, &run.PeriodTo,
+		&run.GeneratedAt, &run.TriggeredBy, &run.Actor, &run.Format, &run.WebhookURL, &run.Status,
+		&run.HTTPStatus, &run.Error, &run.Filename, &run.SizeBytes, &summaryJSON, &run.HasFile}
+	if withFile {
+		dest = append(dest, &run.Xlsx)
+	}
+	if err := row.Scan(dest...); err != nil {
+		return model.ReportRun{}, err
+	}
+	if len(summaryJSON) > 0 {
+		_ = json.Unmarshal(summaryJSON, &run.Summary)
+	}
+	return run, nil
+}
+
+// CreateReportRun persists one generated report + delivery outcome.
+func (p *Postgres) CreateReportRun(ctx context.Context, run model.ReportRun) error {
+	summaryJSON, err := json.Marshal(run.Summary)
+	if err != nil {
+		return err
+	}
+	if run.Summary == nil {
+		summaryJSON = []byte("{}")
+	}
+	var xlsxData any
+	if len(run.Xlsx) > 0 {
+		xlsxData = run.Xlsx
+	}
+	_, err = p.pool.Exec(ctx, `
+        INSERT INTO report_runs (id, tenant_id, report_type, title, period_from, period_to, generated_at, triggered_by, actor,
+            format, webhook_url, status, http_status, error, filename, size_bytes, xlsx, summary)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+		run.ID, tenantOf(ctx), run.ReportType, run.Title, run.PeriodFrom, run.PeriodTo, run.GeneratedAt,
+		run.TriggeredBy, run.Actor, run.Format, run.WebhookURL, run.Status, run.HTTPStatus, run.Error,
+		run.Filename, run.SizeBytes, xlsxData, summaryJSON)
+	return err
+}
+
+// ListReportRuns returns runs newest first (xlsx bytes omitted).
+func (p *Postgres) ListReportRuns(ctx context.Context, limit int) ([]model.ReportRun, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	rows, err := p.pool.Query(ctx, `SELECT `+reportRunColumns+` FROM report_runs WHERE tenant_id=$1 ORDER BY generated_at DESC, id DESC LIMIT $2`, tenantOf(ctx), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]model.ReportRun, 0, limit)
+	for rows.Next() {
+		run, scanErr := scanReportRun(rows, false)
+		if scanErr != nil {
+			return nil, scanErr
+		}
+		out = append(out, run)
+	}
+	return out, rows.Err()
+}
+
+// GetReportRun returns one run including its xlsx bytes.
+func (p *Postgres) GetReportRun(ctx context.Context, id string) (model.ReportRun, bool, error) {
+	run, err := scanReportRun(p.pool.QueryRow(ctx, `SELECT `+reportRunColumns+`, xlsx FROM report_runs WHERE id=$1 AND tenant_id=$2`, id, tenantOf(ctx)), true)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return model.ReportRun{}, false, nil
+		}
+		return model.ReportRun{}, false, err
+	}
+	return run, true, nil
 }

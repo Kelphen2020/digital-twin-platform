@@ -2232,3 +2232,25 @@ q 为 ILIKE；facets 上限 5000；同行仅同相机/依赖 track_id+世界坐�
 ## 213. 已知限制（P61.0）
 
 见 `docs/API_P61.md` §9：质量为阈值启发式（非 ML、单帧）；实时诊断依赖 ffmpeg/HLS 且不改 camera.status、无定时任务；录像完整性仅元数据覆盖、不校验可播放性；维保提醒需手动、阈值固定；设备工单轻量独立于事件工单；质量样本 DB bytea 无自动清理；硬件/ML 质量模型属外部依赖。
+
+---
+
+# P62.0 验收记录（2026-12-28 凌晨）
+
+## 214. 统计报表增强
+
+| 项 | 说明 | 证据 |
+|---|---|---|
+| xlsx 写入器 | `internal/xlsx` 零依赖 OOXML：多表/内联字符串/数字/表头样式/冻结/筛选/列宽/重名净化 | 5 项单测 + openpyxl 3.1.5 实测加载 |
+| 报表导出 | `GET /api/reports/xlsx?type=events|people|vehicles|violations|safety|devices|all&from=&to=`；14 表汇总工作簿；可见性过滤；≤20000 事件；审计 | `TestReportExportTypesAndContent` + 实机导出 7 类 + openpyxl 校验 |
+| 考核评分 | 安全得分（严重/警告/提示/未关闭率/升级/误报率）、设备得分（在线/质量/录像/工单/维保/保修）文档化公式与精确断言 | 单测 + 实机 安全 98/79/…、设备 95/77/… |
+| 定时生成/推送 | `GET/PUT /api/reports/schedule`、`POST .../run`、30s 调度器 `RunDueReportSchedules`；滚动 7/30 天；generic（base64 xlsx）/feishu 文本；失败/无 webhook 状态；`report_runs` 持久化 | `TestReportScheduleAndDelivery`、`TestReportSchedulerDueRuns`、`TestNextReportRun*`；PG `TestPostgresReportRuns` |
+| 投递记录/下载 | `GET /api/reports/runs`、`GET .../{id}`、`GET .../{id}/xlsx`（admin）；记录含状态/http/error/summary/文件名/大小 | 单测 + 实机 run `rpt_7ccf9b1cf736b686` sent/200/18,662 字节；sink 收到 weekly payload |
+| 前端 | 侧栏「报表」：导出（类型/时间/blob 下载）、计划配置（周/月/星期/日期/时间/格式/webhook/下次运行）、立即生成并推送、投递记录下载 | 浏览器 E2E + 2 截图 |
+| 回归 | go test、golangci-lint、pnpm typecheck/lint/build、make smoke 263、CI 6 job、CI 无 ffmpeg 覆盖率 | 见 CI |
+
+## 215. 已知限制（P62.0）
+
+见 `docs/API_P62.md` §8：自研 xlsx 无公式/图表/合并等；人流/车辆为事件计数代理；考核为启发式公式；滚动窗口/服务器本地时区；
+调度器单副本假设（多副本可能重复投递）；feishu 仅文本+链接、无真实机器人/邮件投递；generic base64 体积；webhook 明文存储无签名；
+运行记录/下载仅 admin；CI 不依赖 openpyxl（可选 skip）。

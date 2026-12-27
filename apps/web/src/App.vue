@@ -19,6 +19,7 @@ import IntegrationPanel from './components/IntegrationPanel.vue'
 import PlaybooksPanel from './components/PlaybooksPanel.vue'
 import SearchPanel from './components/SearchPanel.vue'
 import OpsPanel from './components/OpsPanel.vue'
+import ReportsPanel from './components/ReportsPanel.vue'
 import StatsPanel from './components/StatsPanel.vue'
 import VideoWallPanel from './components/VideoWallPanel.vue'
 import ToastHost from './components/ToastHost.vue'
@@ -212,6 +213,15 @@ watch(isAuthenticated, (authenticated) => {
           </button>
           <button
             class="sidebar-tab"
+            :class="{ active: state.sidebarTab === 'reports' }"
+            role="tab"
+            :aria-selected="state.sidebarTab === 'reports'"
+            @click="setSidebarTab('reports')"
+          >
+            报表
+          </button>
+          <button
+            class="sidebar-tab"
             :class="{ active: state.sidebarTab === 'governance' }"
             role="tab"
             :aria-selected="state.sidebarTab === 'governance'"
@@ -315,6 +325,7 @@ watch(isAuthenticated, (authenticated) => {
         <GovernancePanel v-else-if="state.sidebarTab === 'governance'" />
         <SearchPanel v-else-if="state.sidebarTab === 'search'" />
         <OpsPanel v-else-if="state.sidebarTab === 'ops'" />
+        <ReportsPanel v-else-if="state.sidebarTab === 'reports'" />
         <PlaybooksPanel v-else-if="state.sidebarTab === 'playbooks'" />
         <OverviewPanel v-else-if="state.sidebarTab === 'overview' && isAdmin" />
         <OrdersPanel v-else-if="state.sidebarTab === 'orders'" />

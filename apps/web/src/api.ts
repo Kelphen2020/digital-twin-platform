@@ -644,6 +644,50 @@ export async function applyRulesAdvice(
   })
 }
 
+// ---------------- P62：统计报表 / xlsx ----------------
+
+export async function fetchReportCatalog(): Promise<{ types: import('./types').ReportCatalogItem[]; default_days: number }> {
+  return requestJson('/api/reports/catalog')
+}
+
+/** GET /api/reports/xlsx（带 Bearer 取二进制）。 */
+export async function fetchReportXlsxBlob(type: string, fromIso: string, toIso: string): Promise<Blob> {
+  const params = new URLSearchParams({ type, from: fromIso, to: toIso })
+  const response = await fetchWithAuth(`/api/reports/xlsx?${params.toString()}`)
+  if (!response.ok) throw await parseError(response)
+  return response.blob()
+}
+
+export async function fetchReportSchedule(): Promise<{ item: import('./types').ReportSchedule }> {
+  return requestJson('/api/reports/schedule')
+}
+
+export async function saveReportSchedule(payload: Partial<import('./types').ReportSchedule>): Promise<{ item: import('./types').ReportSchedule }> {
+  return requestJson('/api/reports/schedule', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function runReportNow(payload: { frequency?: string; from?: string; to?: string }): Promise<{ run: import('./types').ReportRun }> {
+  return requestJson('/api/reports/schedule/run', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function fetchReportRuns(limit = 20): Promise<{ items: import('./types').ReportRun[]; total: number }> {
+  return requestJson(`/api/reports/runs?limit=${limit}`)
+}
+
+export async function fetchReportRunXlsxBlob(id: string): Promise<Blob> {
+  const response = await fetchWithAuth(`/api/reports/runs/${encodeURIComponent(id)}/xlsx`)
+  if (!response.ok) throw await parseError(response)
+  return response.blob()
+}
+
 // ---------------- P61：设备运维 ----------------
 
 export async function fetchOpsOverview(days = 7): Promise<import('./types').OpsOverview> {

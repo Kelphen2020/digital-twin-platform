@@ -888,3 +888,44 @@ type DeviceTicket struct {
 	UpdatedAt   time.Time  `json:"updated_at"`
 	ClosedAt    *time.Time `json:"closed_at,omitempty"`
 }
+
+// ReportSchedule is the tenant's weekly/monthly report delivery configuration
+// (P62.0). It is persisted in the settings store under key "report_schedule".
+// Weekday uses ISO numbering 1=Monday … 7=Sunday; time-of-day is server local.
+type ReportSchedule struct {
+	Enabled    bool       `json:"enabled"`
+	Frequency  string     `json:"frequency"` // weekly | monthly
+	Weekday    int        `json:"weekday"`
+	DayOfMonth int        `json:"day_of_month"`
+	Hour       int        `json:"hour"`
+	Minute     int        `json:"minute"`
+	Format     string     `json:"format"` // generic | feishu
+	WebhookURL string     `json:"webhook_url"`
+	LastRunAt  *time.Time `json:"last_run_at,omitempty"`
+	NextRunAt  *time.Time `json:"next_run_at,omitempty"`
+	UpdatedAt  *time.Time `json:"updated_at,omitempty"`
+	UpdatedBy  string     `json:"updated_by,omitempty"`
+}
+
+// ReportRun is one generated weekly/monthly report with delivery outcome.
+type ReportRun struct {
+	TenantID    string         `json:"tenant_id,omitempty"`
+	ID          string         `json:"id"`
+	ReportType  string         `json:"report_type"` // weekly | monthly
+	Title       string         `json:"title"`
+	PeriodFrom  time.Time      `json:"period_from"`
+	PeriodTo    time.Time      `json:"period_to"`
+	GeneratedAt time.Time      `json:"generated_at"`
+	TriggeredBy string         `json:"triggered_by"` // schedule | manual
+	Actor       string         `json:"actor,omitempty"`
+	Format      string         `json:"format"`
+	WebhookURL  string         `json:"webhook_url,omitempty"`
+	Status      string         `json:"status"` // sent | failed | skipped
+	HTTPStatus  int            `json:"http_status,omitempty"`
+	Error       string         `json:"error,omitempty"`
+	Filename    string         `json:"filename"`
+	SizeBytes   int            `json:"size_bytes"`
+	Xlsx        []byte         `json:"-"`
+	HasFile     bool           `json:"has_file"`
+	Summary     map[string]any `json:"summary,omitempty"`
+}

@@ -201,6 +201,21 @@ python3 services/inference/infer_service.py --api http://127.0.0.1:8080 \
   `POST /api/ops/recording-integrity/check`、`GET/POST /api/ops/tickets`、`GET/PATCH /api/ops/tickets/{id}`。
 - 权限：读接口 `read`（operator 仅可见区域）；写操作（诊断/维保/工单）`camera.write`（admin/operator）并受相机区域约束。
 
+### 2.9 统计报表（P62）
+
+- 侧栏「报表」：选类型（汇总/事件/人流/车辆/违规/安全考核/设备考核）+ 起止时间 → 「导出 xlsx」下载；
+  导出范围按当前用户相机可见范围（operator 仅区域）；大窗口上限 366 天、事件明细最多 20000 条。
+- **管理员**：配置「周报 / 月报定时生成与推送」：启用、频率、星期/每月日期（1–28）、小时/分钟（服务器本地时间）、格式
+  （generic 含 xlsx base64；feishu 文本）、Webhook URL（留空回退系统通知 webhook）；保存后按 `next_run_at` 调度（调度器 30s 检查一次）；
+  点「立即生成并推送」可马上生成周报（近 7×24h）/月报（近 30×24h）并推送。投递记录可下载历史 xlsx。
+- 接口：`GET /api/reports/catalog`、`GET /api/reports/xlsx`、`GET/PUT /api/reports/schedule`、`POST /api/reports/schedule/run`、
+  `GET /api/reports/runs`、`GET /api/reports/runs/{id}`、`GET /api/reports/runs/{id}/xlsx`（schedule/runs 仅 admin）。
+- 注意：调度器随 API 进程运行，**多副本部署会重复触发**（当前 compose 单副本）；停机错过会在重启后补跑一次；
+  无 webhook 时仍生成并保存（status=skipped），可在投递记录下载；投递失败保留错误与文件。
+- 示例报表：`docs/examples/p62-weekly-report-sample.xlsx`（汇总工作簿 14 表）。
+- 飞书模板：文本包含 `[周报]`/`[月报]`、周期、事件/严重/警告/关闭率/设备在线/图像异常/待处理工单与下载链接；
+  真正以文件形式发飞书需应用 API（外部集成，未包含）。
+
 ### 2.1 多副本产物存储（P44）
 
 默认导出产物写在本地 `EXPORT_DIR`。多副本部署有两种共享方式：

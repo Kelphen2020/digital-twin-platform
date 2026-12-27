@@ -136,6 +136,10 @@ type Store interface {
 	AddRecordingSegment(ctx context.Context, segment model.RecordingSegment) (bool, error)
 	DeleteRecordingSegment(ctx context.Context, id string) (bool, error)
 	DeleteRecordingSegmentsBefore(ctx context.Context, before time.Time) ([]model.RecordingSegment, error)
+	// P62.0 reports: persisted weekly/monthly report runs.
+	CreateReportRun(ctx context.Context, run model.ReportRun) error
+	ListReportRuns(ctx context.Context, limit int) ([]model.ReportRun, error)
+	GetReportRun(ctx context.Context, id string) (model.ReportRun, bool, error)
 	// P61.0 device operations: maintenance, quality checks, device tickets.
 	GetCameraMaintenance(ctx context.Context, cameraID string) (model.CameraMaintenance, bool, error)
 	ListCameraMaintenance(ctx context.Context) ([]model.CameraMaintenance, error)
@@ -213,6 +217,7 @@ type memoryState struct {
 	maintenance   map[string]model.CameraMaintenance
 	qualityChecks []model.QualityCheck
 	deviceTickets []model.DeviceTicket
+	reportRuns    []model.ReportRun
 }
 
 // Memory is the in-memory Store used without a database.
@@ -2781,4 +2786,63 @@ func (m *Memory) UpdateDeviceTicket(ctx context.Context, ticket model.DeviceTick
 		}
 	}
 	return false, nil
+}
+
+// ---- P62.0: report runs ----------------------------------------------------
+
+// CreateReportRun persists one generated report + delivery outcome.
+func (m *Memory) CreateReportRun(ctx context.Context, run model.ReportRun) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, true)
+	run.TenantID = tenantOf(ctx)
+	run.HasFile = len(run.Xlsx) > 0
+	state.reportRuns = append(state.reportRuns, run)
+	return nil
+}
+
+// ListReportRuns returns runs newest first (xlsx bytes omitted).
+func (m *Memory) ListReportRuns(ctx context.Context, limit int) ([]model.ReportRun, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return []model.ReportRun{}, nil
+	}
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	tenant := tenantOf(ctx)
+	out := make([]model.ReportRun, 0, limit)
+	for i := len(state.reportRuns) - 1; i >= 0 && len(out) < limit; i-- {
+		run := state.reportRuns[i]
+		if run.TenantID != tenant {
+			continue
+		}
+		run.HasFile = len(run.Xlsx) > 0
+		run.Xlsx = nil
+		out = append(out, run)
+	}
+	return out, nil
+}
+
+// GetReportRun returns one run including its xlsx bytes.
+func (m *Memory) GetReportRun(ctx context.Context, id string) (model.ReportRun, bool, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return model.ReportRun{}, false, nil
+	}
+	tenant := tenantOf(ctx)
+	for _, run := range state.reportRuns {
+		if run.ID == id && run.TenantID == tenant {
+			run.HasFile = len(run.Xlsx) > 0
+			return run, true, nil
+		}
+	}
+	return model.ReportRun{}, false, nil
 }
