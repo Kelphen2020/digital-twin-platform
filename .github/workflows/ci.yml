@@ -91,7 +91,8 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm build
       - name: P66 mobile responsive contract check
-        run: python3 scripts/mobile_check.py
+        # the web job's default working-directory is apps/web
+        run: python3 ../../scripts/mobile_check.py
 
   simulator:
     name: simulator + scripts lint
