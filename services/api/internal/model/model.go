@@ -94,7 +94,11 @@ type Camera struct {
 	Status      string       `json:"status"`
 	StreamURL   *string      `json:"stream_url"`
 	Calibration *Calibration `json:"calibration"`
-	UpdatedAt   time.Time    `json:"updated_at"`
+	// SourceURL / SourceProtocol describe the upstream input the media gateway
+	// pulls and republishes as HLS (P53.0). Empty means no gateway source.
+	SourceURL      string    `json:"source_url"`
+	SourceProtocol string    `json:"source_protocol"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
 
 // CameraPatch carries the mutable camera fields of PATCH /api/cameras/{id}.
@@ -104,6 +108,10 @@ type CameraPatch struct {
 	Y       *float64 `json:"y,omitempty"`
 	Z       *float64 `json:"z,omitempty"`
 	Heading *float64 `json:"heading,omitempty"`
+	// P53.0: media source + playback URL fields (used by the gateway handlers).
+	StreamURL      *string `json:"stream_url,omitempty"`
+	SourceURL      *string `json:"source_url,omitempty"`
+	SourceProtocol *string `json:"source_protocol,omitempty"`
 }
 
 // Area is a site zone. The polygon is a closed ring of ENU points.

@@ -35,8 +35,49 @@ export interface Camera {
   range_m: number
   status: CameraStatus
   stream_url: string | null
+  /** P53：上游媒体源与协议（媒体网关据此拉流并重发布 HLS）。 */
+  source_url?: string
+  source_protocol?: CameraSourceProtocol | ''
   calibration?: CameraCalibration | null
   updated_at: string
+}
+
+/** P53：相机上游源协议。 */
+export type CameraSourceProtocol = 'rtsp' | 'hls' | 'file' | 'test'
+
+/** P53：GET /api/media/status 的单项。 */
+export interface MediaStatusItem {
+  camera_id: string
+  code: string
+  name: string
+  protocol: string
+  source_url: string
+  state: 'idle' | 'starting' | 'live' | 'error' | 'stopped' | string
+  hls_url: string
+  stream_url: string
+  restarts: number
+  error?: string
+  started_at?: string
+  updated_at?: string
+}
+
+export interface MediaStatusResponse {
+  items: MediaStatusItem[]
+  ffmpeg_available: boolean
+}
+
+/** P53：POST /api/media/probe 的结果。 */
+export interface MediaProbeResult {
+  ok: boolean
+  protocol: string
+  format?: string
+  duration_seconds?: number
+  video_codec?: string
+  audio_codec?: string
+  width?: number
+  height?: number
+  fps?: string
+  error?: string
 }
 
 /** PATCH /api/cameras/{id} 允许修改的字段（P0 契约）。 */

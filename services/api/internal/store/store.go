@@ -1669,6 +1669,15 @@ func applyPatch(camera *model.Camera, patch model.CameraPatch) {
 	if patch.Heading != nil {
 		camera.Heading = *patch.Heading
 	}
+	if patch.StreamURL != nil {
+		camera.StreamURL = patch.StreamURL
+	}
+	if patch.SourceURL != nil {
+		camera.SourceURL = *patch.SourceURL
+	}
+	if patch.SourceProtocol != nil {
+		camera.SourceProtocol = *patch.SourceProtocol
+	}
 }
 
 // SortCamerasByCode is a helper for deterministic seeding and tests.

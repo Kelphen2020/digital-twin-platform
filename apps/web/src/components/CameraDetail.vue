@@ -1,20 +1,163 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { apiErrorMessage, fetchMediaStatus, probeMediaSource } from '../api'
 import { CAMERA_STATUS_COLORS, CAMERA_STATUS_LABELS, formatArea, formatDateTime } from '../labels'
 import { useAuthStore } from '../store/auth'
 import { useTwinStore } from '../store/twin'
 import { pushToast } from '../store/ui'
-import type { CameraStatus } from '../types'
+import type { CameraSourceProtocol, CameraStatus, MediaProbeResult, MediaStatusItem } from '../types'
 import CalibrationDialog from './CalibrationDialog.vue'
 import CameraRulesPanel from './CameraRulesPanel.vue'
 import CameraVideo from './CameraVideo.vue'
 
-const { selectedCamera, focusCamera, clearSelection, updateCameraInfo } = useTwinStore()
+const {
+  selectedCamera,
+  focusCamera,
+  clearSelection,
+  updateCameraInfo,
+  updateCameraSource,
+  clearCameraSource,
+  restartCameraSource,
+} = useTwinStore()
 const { state: authState, can, isCameraOutOfScope } = useAuthStore()
 
 const showCalibration = ref(false)
 const showRules = ref(false)
 const savingCamera = ref(false)
+
+// ---- P53：视频接入（媒体网关） ----
+const sourceProtocol = ref<CameraSourceProtocol>('rtsp')
+const sourceUrl = ref('')
+const savingSource = ref(false)
+const sourceError = ref('')
+const probing = ref(false)
+const probeResult = ref<MediaProbeResult | null>(null)
+const mediaItem = ref<MediaStatusItem | null>(null)
+const ffmpegAvailable = ref<boolean | null>(null)
+/** P53：保存/重启源后递增，驱动播放器重新挂载 hls.js。 */
+const playerEpoch = ref(0)
+let mediaTimer: number | null = null
+
+const sourceProtocolOptions: { value: CameraSourceProtocol; label: string }[] = [
+  { value: 'rtsp', label: 'RTSP 摄像机' },
+  { value: 'hls', label: 'HLS 地址' },
+  { value: 'file', label: '本地文件（循环播放）' },
+  { value: 'test', label: '测试源（testsrc2）' },
+]
+
+const sourcePlaceholder = computed(() => {
+  switch (sourceProtocol.value) {
+    case 'rtsp':
+      return 'rtsp://user:pass@192.168.1.100:554/stream1'
+    case 'hls':
+      return 'https://media.example.com/live/cam1.m3u8'
+    case 'file':
+      return '/path/to/video.mp4'
+    default:
+      return 'testsrc2（自动生成测试画面）'
+  }
+})
+
+const MEDIA_STATE_LABELS: Record<string, string> = {
+  idle: '未接入',
+  starting: '启动中…',
+  live: '直播中',
+  error: '异常',
+  stopped: '已停止',
+}
+
+const mediaStateLabel = computed(() => MEDIA_STATE_LABELS[mediaItem.value?.state ?? 'idle'] ?? mediaItem.value?.state ?? '未接入')
+
+function syncSourceForm(): void {
+  const camera = selectedCamera.value
+  if (!camera) return
+  const protocol = (camera.source_protocol || 'rtsp') as CameraSourceProtocol
+  sourceProtocol.value = protocol
+  sourceUrl.value = protocol === 'test' ? '' : camera.source_url || ''
+}
+
+async function loadMediaStatus(): Promise<void> {
+  const camera = selectedCamera.value
+  if (!camera) return
+  try {
+    const result = await fetchMediaStatus()
+    ffmpegAvailable.value = result.ffmpeg_available
+    mediaItem.value = result.items.find((item) => item.camera_id === camera.id) ?? null
+  } catch {
+    // 状态轮询失败不打断详情面板；下一轮会重试
+  }
+}
+
+/** 等媒体网关重新出流（或失败）后再让播放器重连，避免重建窗口内的 404。 */
+async function waitForMediaAndRefresh(attempts = 16): Promise<void> {
+  for (let i = 0; i < attempts; i += 1) {
+    await new Promise((resolve) => window.setTimeout(resolve, 500))
+    await loadMediaStatus()
+    const state = mediaItem.value?.state
+    if (state === 'live' || state === 'error') break
+  }
+  playerEpoch.value += 1
+}
+
+async function probeSource(): Promise<void> {
+  sourceError.value = ''
+  probeResult.value = null
+  probing.value = true
+  try {
+    probeResult.value = await probeMediaSource({
+      source_protocol: sourceProtocol.value,
+      source_url: sourceUrl.value.trim(),
+    })
+  } catch (error) {
+    sourceError.value = apiErrorMessage(error)
+  } finally {
+    probing.value = false
+  }
+}
+
+async function saveSource(): Promise<void> {
+  const camera = selectedCamera.value
+  if (!camera) return
+  sourceError.value = ''
+  const url = sourceProtocol.value === 'test' ? '' : sourceUrl.value.trim()
+  if (sourceProtocol.value !== 'test' && url === '') {
+    sourceError.value = '请填写源地址'
+    return
+  }
+  savingSource.value = true
+  try {
+    const result = await updateCameraSource(camera.id, {
+      source_protocol: sourceProtocol.value,
+      source_url: url,
+    })
+    if (result.ok) {
+      probeResult.value = null
+      void waitForMediaAndRefresh()
+    }
+  } finally {
+    savingSource.value = false
+  }
+}
+
+async function clearSource(): Promise<void> {
+  const camera = selectedCamera.value
+  if (!camera) return
+  sourceError.value = ''
+  const ok = await clearCameraSource(camera.id)
+  if (ok) {
+    sourceUrl.value = ''
+    probeResult.value = null
+    void loadMediaStatus()
+  }
+}
+
+async function restartSource(): Promise<void> {
+  const camera = selectedCamera.value
+  if (!camera) return
+  sourceError.value = ''
+  const ok = await restartCameraSource(camera.id)
+  if (ok) void waitForMediaAndRefresh()
+}
 
 const editForm = reactive({
   status: 'online' as CameraStatus,
@@ -59,6 +202,25 @@ function syncEditForm(): void {
 
 // 相机切换/服务端数据变化（含 camera_status 推送）时同步编辑表单
 watch(() => selectedCamera.value, syncEditForm, { deep: true, immediate: true })
+watch(
+  () => [selectedCamera.value?.id, selectedCamera.value?.source_url, selectedCamera.value?.source_protocol],
+  () => {
+    syncSourceForm()
+    probeResult.value = null
+    sourceError.value = ''
+    void loadMediaStatus()
+  },
+  { immediate: true },
+)
+
+onMounted(() => {
+  void loadMediaStatus()
+  mediaTimer = window.setInterval(() => void loadMediaStatus(), 4000)
+})
+
+onBeforeUnmount(() => {
+  if (mediaTimer !== null) window.clearInterval(mediaTimer)
+})
 
 // 切换相机时关闭弹窗，避免作用于错误相机
 watch(
@@ -103,7 +265,7 @@ async function saveCameraInfo(): Promise<void> {
     </header>
 
     <div v-if="selectedCamera" class="camera-body">
-      <CameraVideo :camera="selectedCamera" />
+      <CameraVideo :camera="selectedCamera" :refresh-key="playerEpoch" />
 
       <div class="camera-title">
         <span
@@ -202,6 +364,78 @@ async function saveCameraInfo(): Promise<void> {
         <button class="primary-btn" :disabled="savingCamera" @click="saveCameraInfo">
           {{ savingCamera ? '保存中…' : '保存设备信息' }}
         </button>
+      </details>
+
+      <details v-if="canEdit" class="camera-edit camera-source">
+        <summary>视频接入（RTSP / HLS / 文件 / 测试源）</summary>
+        <p v-if="outOfScope" class="form-warn">
+          该相机不在您的负责区域，保存会被后端拒绝（403 out_of_scope）。
+        </p>
+        <div class="camera-edit-grid">
+          <label>
+            <span>协议</span>
+            <select v-model="sourceProtocol" @change="probeResult = null">
+              <option v-for="option in sourceProtocolOptions" :key="option.value" :value="option.value">
+                {{ option.label }}
+              </option>
+            </select>
+          </label>
+          <label class="source-url-field">
+            <span>源地址</span>
+            <input
+              v-model="sourceUrl"
+              type="text"
+              :placeholder="sourcePlaceholder"
+              :disabled="sourceProtocol === 'test'"
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </label>
+        </div>
+        <p class="source-hint">
+          保存后由服务端 ffmpeg 拉流并重发布为 HLS（/hls/&lt;相机ID&gt;/index.m3u8）；RTSP 地址中的账号密码不会出现在状态接口中。
+        </p>
+        <div class="source-status">
+          <span>媒体状态：</span>
+          <span class="source-state" :class="`source-state-${mediaItem?.state ?? 'idle'}`">{{ mediaStateLabel }}</span>
+          <span v-if="mediaItem && mediaItem.restarts > 0" class="source-restarts">· 已重启 {{ mediaItem.restarts }} 次</span>
+          <span v-if="ffmpegAvailable === false" class="form-warn">· 本机未检测到 ffmpeg，保存后不会出流</span>
+        </div>
+        <p v-if="mediaItem?.error" class="form-warn">媒体错误：{{ mediaItem.error }}</p>
+        <p v-if="probeResult" class="source-hint">
+          <template v-if="probeResult.ok">
+            探测结果：{{ probeResult.video_codec || '—' }} · {{ probeResult.width }}×{{ probeResult.height }} @ {{ probeResult.fps || '—' }}fps · {{ probeResult.format }}
+            <template v-if="probeResult.duration_seconds"> · {{ probeResult.duration_seconds.toFixed(1) }}s</template>
+          </template>
+          <template v-else>探测失败：{{ probeResult.error }}</template>
+        </p>
+        <p v-if="sourceError" class="form-error">{{ sourceError }}</p>
+        <div class="source-actions">
+          <button
+            class="ghost-btn"
+            :disabled="probing || (sourceProtocol !== 'test' && sourceUrl.trim() === '')"
+            @click="probeSource"
+          >
+            {{ probing ? '探测中…' : '探测源' }}
+          </button>
+          <button class="primary-btn" :disabled="savingSource" @click="saveSource">
+            {{ savingSource ? '保存中…' : '保存并开流' }}
+          </button>
+          <button
+            class="ghost-btn"
+            :disabled="!mediaItem || !mediaItem.protocol"
+            @click="restartSource"
+          >
+            重启拉流
+          </button>
+          <button
+            class="ghost-btn"
+            :disabled="!mediaItem || !mediaItem.protocol"
+            @click="clearSource"
+          >
+            清除源
+          </button>
+        </div>
       </details>
     </div>
 

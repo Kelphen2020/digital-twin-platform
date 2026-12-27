@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type Hls from 'hls.js'
 import type { Camera } from '../types'
 
-const props = defineProps<{ camera: Camera | null }>()
+const props = defineProps<{ camera: Camera | null; refreshKey?: number }>()
 
 type PlayerStatus = 'idle' | 'loading' | 'ready' | 'error'
 
@@ -92,7 +92,70 @@ async function attach(): Promise<void> {
   attachVideoListeners(video)
   setStatus('loading')
 
-  // Safari/iOS 原生支持 HLS，优先使用原生播放
+  // P53：新版 Chrome 的 canPlayType('application/vnd.apple.mpegurl') 会返回 "maybe"，
+  // 但原生 HLS 解析仍然失败（DEMUXER_ERROR_COULD_NOT_PARSE）。因此优先 hls.js，
+  // 仅当浏览器不支持 MSE（Safari/iOS）时才退回原生 HLS。
+  let HlsCtor: typeof import('hls.js').default | null = null
+  try {
+    const module = await import('hls.js')
+    if (seq !== loadSeq) return
+    HlsCtor = module.default
+  } catch {
+    HlsCtor = null
+  }
+
+  if (HlsCtor && HlsCtor.isSupported()) {
+    try {
+      const instance = new HlsCtor({
+        enableWorker: true,
+        lowLatencyMode: true,
+        backBufferLength: 30,
+      })
+      hls = instance
+
+      instance.on(HlsCtor.Events.MANIFEST_PARSED, () => {
+        if (seq !== loadSeq) return
+        setStatus('ready')
+        void video.play().catch(() => {
+          // 需要用户手势时由播放按钮接管
+        })
+      })
+      instance.on(HlsCtor.Events.LEVEL_SWITCHED, (_event, data) => {
+        const level = instance.levels[data.level]
+        if (level?.height) quality.value = `${level.height}p`
+      })
+      let networkRetries = 0
+      instance.on(HlsCtor.Events.ERROR, (_event, data) => {
+        if (seq !== loadSeq) return
+        if (!data.fatal) return
+        // P53: 保存/重启视频源会短暂重建播放列表；对清单/分片网络错误做有限重试，
+        // 避免一次 404 就把播放器永久打成错误态。
+        if ((data.details === 'manifestLoadError' || data.details === 'manifestLoadTimeOut' ||
+          data.details === 'levelLoadError' || data.details === 'fragLoadError') && networkRetries < 3) {
+          networkRetries += 1
+          setStatus('loading')
+          window.setTimeout(() => {
+            if (seq === loadSeq && hls === instance) {
+              instance.startLoad()
+            }
+          }, 1200)
+          return
+        }
+        setStatus('error', `HLS 播放失败：${data.details}`)
+      })
+
+      instance.loadSource(url)
+      instance.attachMedia(video)
+      return
+    } catch (error) {
+      if (seq === loadSeq) {
+        setStatus('error', `HLS 播放失败：${error instanceof Error ? error.message : String(error)}`)
+      }
+      return
+    }
+  }
+
+  // 原生 HLS（Safari / iOS）
   if (video.canPlayType('application/vnd.apple.mpegurl') !== '') {
     video.src = url
     const onReady = () => {
@@ -109,48 +172,7 @@ async function attach(): Promise<void> {
     return
   }
 
-  // Chrome/Firefox 等使用 hls.js（按需动态加载，避免增大首屏包体）
-  try {
-    const module = await import('hls.js')
-    if (seq !== loadSeq) return
-    const HlsCtor = module.default
-    if (!HlsCtor.isSupported()) {
-      setStatus('error', '当前浏览器不支持 MSE/HLS 播放')
-      return
-    }
-
-    const instance = new HlsCtor({
-      enableWorker: true,
-      lowLatencyMode: true,
-      backBufferLength: 30,
-    })
-    hls = instance
-
-    instance.on(HlsCtor.Events.MANIFEST_PARSED, () => {
-      if (seq !== loadSeq) return
-      setStatus('ready')
-      void video.play().catch(() => {
-        // 需要用户手势时由播放按钮接管
-      })
-    })
-    instance.on(HlsCtor.Events.LEVEL_SWITCHED, (_event, data) => {
-      const level = instance.levels[data.level]
-      if (level?.height) quality.value = `${level.height}p`
-    })
-    instance.on(HlsCtor.Events.ERROR, (_event, data) => {
-      if (seq !== loadSeq) return
-      if (data.fatal) {
-        setStatus('error', `HLS 播放失败：${data.details}`)
-      }
-    })
-
-    instance.loadSource(url)
-    instance.attachMedia(video)
-  } catch (error) {
-    if (seq === loadSeq) {
-      setStatus('error', `加载 hls.js 失败：${error instanceof Error ? error.message : String(error)}`)
-    }
-  }
+  setStatus('error', '当前浏览器不支持 MSE/HLS 播放')
 }
 
 async function togglePlay(): Promise<void> {
@@ -179,7 +201,7 @@ function retry(): void {
 }
 
 watch(
-  () => [props.camera?.id, streamUrl.value] as const,
+  () => [props.camera?.id, streamUrl.value, props.refreshKey ?? 0] as const,
   () => {
     void attach()
   },

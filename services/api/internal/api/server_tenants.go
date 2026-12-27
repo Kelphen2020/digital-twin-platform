@@ -217,6 +217,9 @@ func (s *Server) seedTenantTemplate(ctx context.Context, templateID, newTenantID
 		clone := camera
 		clone.ID = newID("cam")
 		clone.TenantID = ""
+		// P53: a template copy must not pull the same physical source twice.
+		clone.SourceURL = ""
+		clone.SourceProtocol = ""
 		if mapped, ok := areaIDs[camera.AreaID]; ok {
 			clone.AreaID = mapped
 		}

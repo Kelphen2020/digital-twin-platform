@@ -49,6 +49,10 @@ type Config struct {
 	ExportS3SecretKey           string
 	ExportS3Region              string
 	ExportS3PathStyle           bool
+	MediaDir                    string
+	MediaLegacyHLS              string
+	FFmpegBin                   string
+	FFprobeBin                  string
 	OverviewCacheSeconds        int
 	ExportPresignSeconds        int
 	ExportDownloadTokenSeconds  int
@@ -99,6 +103,10 @@ func Load() Config {
 		ExportS3SecretKey:           env("EXPORT_S3_SECRET_KEY", ""),
 		ExportS3Region:              env("EXPORT_S3_REGION", ""),
 		ExportS3PathStyle:           envBool("EXPORT_S3_PATH_STYLE", true),
+		MediaDir:                    env("MEDIA_DIR", "data/media"),
+		MediaLegacyHLS:              env("MEDIA_LEGACY_HLS", "../../apps/web/public/hls"),
+		FFmpegBin:                   env("FFMPEG_BIN", "ffmpeg"),
+		FFprobeBin:                  env("FFPROBE_BIN", "ffprobe"),
 		OverviewCacheSeconds:        envInt("OVERVIEW_CACHE_SECONDS", 5),
 		ExportPresignSeconds:        envInt("EXPORT_PRESIGN_SECONDS", 600),
 		ExportDownloadTokenSeconds:  envInt("EXPORT_DOWNLOAD_TOKEN_SECONDS", 300),

@@ -377,6 +377,46 @@ export async function updateCamera(cameraId: string, payload: CameraUpdatePayloa
   return patchJson<Camera>(`/api/cameras/${encodeURIComponent(cameraId)}`, payload)
 }
 
+// ---------------- P53 视频接入（媒体网关） ----------------
+
+/** GET /api/media/status：各相机媒体网关状态。 */
+export async function fetchMediaStatus(): Promise<import('./types').MediaStatusResponse> {
+  return requestJson<import('./types').MediaStatusResponse>('/api/media/status')
+}
+
+/** PUT /api/cameras/{id}/source：保存上游源并开流。 */
+export async function setCameraSource(
+  cameraId: string,
+  payload: { source_url: string; source_protocol: string },
+): Promise<{ camera: Camera; media: import('./types').MediaStatusItem; warning?: string }> {
+  return requestJson(`/api/cameras/${encodeURIComponent(cameraId)}/source`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+/** DELETE /api/cameras/{id}/source：停止并清除上游源。 */
+export async function clearCameraSource(cameraId: string): Promise<{ camera: Camera; media: import('./types').MediaStatusItem }> {
+  return requestJson(`/api/cameras/${encodeURIComponent(cameraId)}/source`, { method: 'DELETE' })
+}
+
+/** POST /api/cameras/{id}/source/restart：重启拉流进程。 */
+export async function restartCameraSource(cameraId: string): Promise<{ camera: Camera; media: import('./types').MediaStatusItem }> {
+  return requestJson(`/api/cameras/${encodeURIComponent(cameraId)}/source/restart`, { method: 'POST' })
+}
+
+/** POST /api/media/probe：用 ffprobe 探测源的可解码信息。 */
+export async function probeMediaSource(
+  payload: { source_url: string; source_protocol: string },
+): Promise<import('./types').MediaProbeResult> {
+  return requestJson<import('./types').MediaProbeResult>('/api/media/probe', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
 /** GET /api/events?limit=N → 按发生时间倒序的事件列表。 */
 export async function fetchEvents(limit = 100): Promise<EventListResponse> {
   const data = await requestJson<EventListResponse>(`/api/events?limit=${limit}`)

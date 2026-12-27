@@ -307,10 +307,11 @@ func (p *Postgres) CreateCamera(ctx context.Context, camera model.Camera) error 
 		calibration = raw
 	}
 	_, err := p.pool.Exec(ctx, `
-        INSERT INTO cameras (id, code, name, area_id, x, y, z, heading, fov_h, fov_v, range_m, status, stream_url, calibration, updated_at, tenant_id)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+        INSERT INTO cameras (id, code, name, area_id, x, y, z, heading, fov_h, fov_v, range_m, status, stream_url, calibration, updated_at, tenant_id, source_url, source_protocol)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
 		camera.ID, camera.Code, camera.Name, camera.AreaID, camera.X, camera.Y, camera.Z, camera.Heading,
-		camera.FovH, camera.FovV, camera.RangeM, camera.Status, camera.StreamURL, calibration, camera.UpdatedAt, tenantOf(ctx))
+		camera.FovH, camera.FovV, camera.RangeM, camera.Status, camera.StreamURL, calibration, camera.UpdatedAt, tenantOf(ctx),
+		camera.SourceURL, camera.SourceProtocol)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -352,8 +353,10 @@ func (p *Postgres) UpdateCamera(ctx context.Context, id string, patch model.Came
 	}
 	applyPatch(&current, patch)
 	_, err = p.pool.Exec(ctx, `
-        UPDATE cameras SET status=$2, x=$3, y=$4, z=$5, heading=$6, updated_at=now()
-        WHERE id=$1 AND tenant_id=$7`, id, current.Status, current.X, current.Y, current.Z, current.Heading, tenantOf(ctx))
+        UPDATE cameras SET status=$2, x=$3, y=$4, z=$5, heading=$6, stream_url=$8,
+            source_url=$9, source_protocol=$10, updated_at=now()
+        WHERE id=$1 AND tenant_id=$7`, id, current.Status, current.X, current.Y, current.Z, current.Heading,
+		tenantOf(ctx), current.StreamURL, current.SourceURL, current.SourceProtocol)
 	if err != nil {
 		return model.Camera{}, err
 	}
@@ -722,7 +725,7 @@ func (p *Postgres) Counts(ctx context.Context) (model.Counts, error) {
 	return counts, err
 }
 
-const cameraSelect = `SELECT id, code, name, area_id, x, y, z, heading, fov_h, fov_v, range_m, status, stream_url, calibration, updated_at, tenant_id FROM cameras`
+const cameraSelect = `SELECT id, code, name, area_id, x, y, z, heading, fov_h, fov_v, range_m, status, stream_url, calibration, updated_at, tenant_id, source_url, source_protocol FROM cameras`
 
 const eventSelect = `SELECT id, camera_id, camera_code, camera_name, type, severity, confidence,
                             x, y, z, occurred_at, status, closed_at, escalated_at, re_escalated_at, payload, tenant_id FROM events`
@@ -736,7 +739,7 @@ func scanCamera(row rowScanner) (model.Camera, error) {
 	var calibration []byte
 	err := row.Scan(&camera.ID, &camera.Code, &camera.Name, &camera.AreaID, &camera.X, &camera.Y, &camera.Z,
 		&camera.Heading, &camera.FovH, &camera.FovV, &camera.RangeM, &camera.Status, &camera.StreamURL,
-		&calibration, &camera.UpdatedAt, &camera.TenantID)
+		&calibration, &camera.UpdatedAt, &camera.TenantID, &camera.SourceURL, &camera.SourceProtocol)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return model.Camera{}, model.ErrNotFound

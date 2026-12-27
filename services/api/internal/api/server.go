@@ -29,6 +29,7 @@ import (
 	"digital-twin-platform/api/internal/auth"
 	"digital-twin-platform/api/internal/bus"
 	"digital-twin-platform/api/internal/calib"
+	"digital-twin-platform/api/internal/media"
 	"digital-twin-platform/api/internal/metrics"
 	"digital-twin-platform/api/internal/model"
 	"digital-twin-platform/api/internal/realtime"
@@ -70,6 +71,9 @@ type Server struct {
 	exportHeartbeat      int
 	overviewCache        *overviewCache
 	exportPresignTTL     time.Duration
+	media                *media.Gateway
+	hlsDir               string
+	legacyHLS            string
 	downloadTokens       *downloadTokenStore
 	archive              *archiveSettings
 	lastArchive          []archiveResult
@@ -133,6 +137,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/admin/archive/status", s.handleArchiveStatus)
 	mux.HandleFunc("POST /api/admin/archive/run", s.handleRunArchive)
 	mux.HandleFunc("POST /api/admin/archive/restore", s.handleRestoreArchive)
+	mux.HandleFunc("GET /api/media/status", s.handleMediaStatus)
+	mux.HandleFunc("POST /api/media/probe", s.handleProbeMedia)
+	mux.HandleFunc("PUT /api/cameras/{id}/source", s.handleSetCameraSource)
+	mux.HandleFunc("DELETE /api/cameras/{id}/source", s.handleDeleteCameraSource)
+	mux.HandleFunc("POST /api/cameras/{id}/source/restart", s.handleRestartCameraSource)
+	mux.HandleFunc("GET /hls/{rest...}", s.handleHLS)
 	mux.HandleFunc("POST /api/tenants/{id}/exports", s.handleCreateExportJob)
 	mux.HandleFunc("GET /api/tenants/{id}/exports", s.handleListExportJobs)
 	mux.HandleFunc("GET /api/tenants/{id}/exports/{exportId}", s.handleGetExportJob)
@@ -284,6 +294,12 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 					return
 				}
 			}
+			next.ServeHTTP(w, r)
+			return
+		}
+		// P53: HLS playlists/segments are fetched by <video> elements which cannot
+		// send Authorization headers; they are public on the trusted local network.
+		if strings.HasPrefix(path, "/hls/") {
 			next.ServeHTTP(w, r)
 			return
 		}

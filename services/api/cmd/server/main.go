@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"digital-twin-platform/api/internal/bus"
 	"digital-twin-platform/api/internal/config"
 	"digital-twin-platform/api/internal/exports"
+	"digital-twin-platform/api/internal/media"
 	"digital-twin-platform/api/internal/metrics"
 	"digital-twin-platform/api/internal/model"
 	"digital-twin-platform/api/internal/realtime"
@@ -124,6 +126,22 @@ func run() error {
 		time.Duration(cfg.PatrolPendingTimeoutMinutes)*time.Minute,
 		time.Duration(cfg.PatrolRunningTimeoutMinutes)*time.Minute,
 	)
+
+	// P53: ffmpeg-backed media gateway for real camera sources (RTSP/HLS/file/test).
+	mediaGateway := media.New(media.Config{
+		FFmpeg:  cfg.FFmpegBin,
+		FFprobe: cfg.FFprobeBin,
+		HLSRoot: filepath.Join(cfg.MediaDir, "hls"),
+	})
+	server.SetMediaGateway(mediaGateway)
+	server.SetLegacyHLS(cfg.MediaLegacyHLS)
+	defer mediaGateway.Close()
+	if mediaGateway.Available() {
+		server.StartMediaGateway(ctx)
+		log.Printf("api: media gateway ready (ffmpeg=%s, hls root=%s)", cfg.FFmpegBin, filepath.Join(cfg.MediaDir, "hls"))
+	} else {
+		log.Printf("api: ffmpeg not found (%s); media gateway disabled, source config can still be saved", cfg.FFmpegBin)
+	}
 
 	server.LoadSettings(ctx)
 	go server.RunStats(ctx, 5*time.Second)

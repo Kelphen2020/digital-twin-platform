@@ -3,6 +3,7 @@ import {
   ApiError,
   ackEvent as requestAckEvent,
   apiErrorMessage,
+  clearCameraSource as requestClearCameraSource,
   closeEvent as requestCloseEvent,
   createOrder as requestCreateOrder,
   deleteCalibration as requestDeleteCalibration,
@@ -16,7 +17,9 @@ import {
   fetchStatsSummary,
   fetchSite,
   fetchTracks,
+  restartCameraSource as requestRestartCameraSource,
   saveCalibration as requestSaveCalibration,
+  setCameraSource as requestSetCameraSource,
   solveCalibration as requestSolveCalibration,
   updateCamera as requestUpdateCamera,
   updateOrder as requestUpdateOrder,
@@ -355,6 +358,50 @@ async function updateCameraInfo(cameraId: string, payload: CameraUpdatePayload):
     const camera = await requestUpdateCamera(cameraId, payload)
     applyCameraUpdate(camera)
     pushToast('相机信息已更新', 'success')
+    return true
+  } catch (error) {
+    pushToast(apiErrorMessage(error), 'error')
+    return false
+  }
+}
+
+// ---------------- P53：视频接入（媒体网关） ----------------
+
+/** PUT /api/cameras/{id}/source：保存上游源并开流，成功后刷新相机与流地址。 */
+async function updateCameraSource(
+  cameraId: string,
+  payload: { source_url: string; source_protocol: string },
+): Promise<{ ok: boolean; warning?: string }> {
+  try {
+    const result = await requestSetCameraSource(cameraId, payload)
+    applyCameraUpdate(result.camera)
+    pushToast(result.warning ? `源已保存（${result.warning}）` : '视频源已保存，正在拉流…', result.warning ? 'warning' : 'success')
+    return { ok: true, warning: result.warning }
+  } catch (error) {
+    pushToast(apiErrorMessage(error), 'error')
+    return { ok: false }
+  }
+}
+
+/** DELETE /api/cameras/{id}/source：停止并清除上游源。 */
+async function clearCameraSource(cameraId: string): Promise<boolean> {
+  try {
+    const result = await requestClearCameraSource(cameraId)
+    applyCameraUpdate(result.camera)
+    pushToast('视频源已清除', 'success')
+    return true
+  } catch (error) {
+    pushToast(apiErrorMessage(error), 'error')
+    return false
+  }
+}
+
+/** POST /api/cameras/{id}/source/restart：重启拉流。 */
+async function restartCameraSource(cameraId: string): Promise<boolean> {
+  try {
+    const result = await requestRestartCameraSource(cameraId)
+    applyCameraUpdate(result.camera)
+    pushToast('已重启拉流', 'success')
     return true
   } catch (error) {
     pushToast(apiErrorMessage(error), 'error')
@@ -956,6 +1003,9 @@ export function useTwinStore() {
     saveCameraCalibration,
     removeCameraCalibration,
     updateCameraInfo,
+    updateCameraSource,
+    clearCameraSource,
+    restartCameraSource,
     loadOrders,
     createOrderFromEvent,
     updateOrderFields,

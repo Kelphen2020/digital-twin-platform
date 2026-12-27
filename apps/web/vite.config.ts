@@ -16,6 +16,8 @@ export default defineConfig(({ mode }) => {
     '/api': { target: proxyTarget, changeOrigin: true },
     // ws: true 让 Vite 处理 WebSocket Upgrade，前端统一连接同源 /ws
     '/ws': { target: proxyTarget, changeOrigin: true, ws: true },
+    // P53: HLS 由 API 媒体网关/演示流提供（/hls/<cameraID>/index.m3u8、/hls/test.m3u8）
+    '/hls': { target: proxyTarget, changeOrigin: true },
   }
 
   return {

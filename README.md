@@ -1,4 +1,4 @@
-# 基于视频监控系统的数字孪生安防平台（P0 → P52）
+# 基于视频监控系统的数字孪生安防平台（P0 → P53）
 
 > 一个**可直接运行**的视频监控数字孪生平台开源实现：检测数据接入 → 规则引擎 → 三维态势一张图 →
 > 告警处置/工单/值班/巡检 → 多租户隔离 → 可观测性，全链路端到端验证。
@@ -13,10 +13,10 @@
 | 快速索引 | 内容 |
 |---|---|
 | 文档地图 | [`docs/README_MAP.md`](docs/README_MAP.md)（所有文档的分组索引） |
-| 里程碑索引 | [`docs/MILESTONES.md`](docs/MILESTONES.md)（P0→P36 契约文档导航） |
+| 里程碑索引 | [`docs/MILESTONES.md`](docs/MILESTONES.md)（P0→P53 契约文档导航） |
 | 当前状态 | `make smoke` **263/263 PASS**（内存 + PostgreSQL 双跑）；`go test ./...` 全绿；覆盖率 **64.8%**（门禁 62%，含 PG 阶段 72%） |
 | API 规模 | **93 个** REST/WS 端点、19 张表、17 个幂等迁移 |
-| 验收记录 | [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md)（P0–P36 逐阶段真实输出） |
+| 验收记录 | [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md)（P0–P53 逐阶段真实输出） |
 | 安全须知 | [`SECURITY.md`](SECURITY.md)（**部署前必读**：替换默认密钥/口令、启用 HTTPS） |
 | 贡献指南 | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
 | 许可协议 | [MIT](LICENSE) |
@@ -55,7 +55,7 @@ make smoke               # 263 项端到端回归（约 2 分钟）
 make obs-up              # Prometheus :9090 + Grafana :3000（看板/告警）
 ```
 
-## 里程碑速览（P0 → P36）
+## 里程碑速览（P0 → P53）
 
 | 阶段 | 主题 |
 |---|---|
@@ -89,6 +89,7 @@ make obs-up              # Prometheus :9090 + Grafana :3000（看板/告警）
 | P50 | 前端版本对齐 P50 + 概览面板展示缓存命中率与直传下载 |
 | P51 | 事件归档与保留策略（导出 JSONL → 删除，管理接口 + 指标） |
 | P52 | 从归档恢复事件（幂等导入，管理接口 + 审计） |
+| P53 | 视频接入网关 v1（相机源配置、ffmpeg → HLS 重发布、探测/状态/启停 + 前端「视频接入」） |
 
 完整逐轮记录见 [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md) 与 [`docs/MILESTONES.md`](docs/MILESTONES.md)。
 
@@ -103,25 +104,19 @@ make obs-up              # Prometheus :9090 + Grafana :3000（看板/告警）
 | 模拟器 | Python 3 标准库（无第三方依赖） |
 | 部署 | Docker Compose + Nginx（含 TLS 配置） |
 
-## 已知限制（现状，P36）
+## 已知限制（现状，P53）
+
+完整缺口审计见 [`docs/GAP_ANALYSIS.md`](docs/GAP_ANALYSIS.md)，逐阶段路线见 [`docs/ROADMAP_P53_P69.md`](docs/ROADMAP_P53_P69.md)。
 
 | 缺口 | 说明 |
 |---|---|
-| 真实视频接入 | 未实现 RTSP/GB28181 取流、H.264 解码与 WebRTC 播放；视频源为模拟器 + 示例视频 |
-| 真实 AI 推理 | 检测结果由模拟器按 HTTP 契约推送；未集成 YOLO/Triton 等推理服务 |
-| 真实三维资产 | 示例 glTF 模型；未实现 BIM/CAD/正射影像导入与 LOD 优化 |
-| 生产环境验证 | 压测与部署验证均基于本机 Docker；K8s 清单、真实容量数据尚未提供 |
-| 可观测性闭环 | Prometheus 规则与看板已验证，但未接 Alertmanager 通知通道（飞书/邮件） |
-| 前端版本标记 | 前端界面版本号停在 P33.0，与后端 P36 不同步（无功能差异） |
+| 视频接入 | P53 已支持 RTSP/HLS/文件/测试源 → ffmpeg → HLS；**尚未**联调物理摄像机、ONVIF/GB28181、WebRTC 与录像回放（P54–P56） |
+| 真实 AI 推理 | 检测结果仍由模拟器按 HTTP 契约推送；真实推理接入见 P57 |
+| 真实三维资产 | 示例 glTF 模型；BIM/CAD/正射影像导入与 LOD 见 P68 |
+| 生产环境验证 | 本机与 CI 验证；K8s/Helm、HA、等保见 P64–P65 |
+| 可观测性闭环 | Prometheus 规则与看板已验证；Alertmanager 通知通道见 P64 |
 
-> 这些缺口是后续演进方向，欢迎在 Issue 中讨论你关心的部分。
-
-## 路线图
-
-- **接入层**：RTSP/GB28181 取流、ZLMediaKit/WebRTC 播放、真实推理服务对接
-- **资产层**：BIM/CAD 导入、正射影像贴图、大场景 LOD
-- **生产化**：K8s 部署清单、Alertmanager 通知、多副本任务领取（`SKIP LOCKED`）
-- **体验**：前端版本同步、指标内嵌面板
+> 缺口正在按路线图逐阶段关闭；每个阶段都有验收记录与提交。
 
 ## 贡献
 

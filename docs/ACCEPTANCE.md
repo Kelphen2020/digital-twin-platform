@@ -2015,3 +2015,28 @@ SKIP  smoke (postgres)  (--quick)
 - 仅支持单对象恢复，无批量模式。
 - 不重建处置动作（`event_actions`）与工单关联。
 - 大归档整体载入内存，需流式改造以支持千万级。
+
+---
+
+# P53.0 验收记录（2026-12-27 夜）
+
+## 196. 视频接入网关 v1（真实源 → ffmpeg → HLS）
+
+| 项 | 说明 | 证据 |
+|---|---|---|
+| 相机上游源 | `source_url` / `source_protocol`（rtsp/hls/file/test），迁移 020 | 真实接口返回 |
+| 媒体网关 | 每相机一个 ffmpeg，自动重启（退避 1→10s）、状态/重启计数、错误信息 | `internal/media` 单测 7 项 |
+| 启停 API | `PUT/DELETE /api/cameras/{id}/source`、`POST .../source/restart`、`POST /api/media/probe`、`GET /api/media/status` | `TestCameraSourceLifecycle` 等 5 项 API 测试 |
+| 探测 | ffprobe 返回 h264/aac/1280×720@25/60s | 实测 |
+| HLS 服务 | `/hls/{cameraID}/...` + 旧 `/hls/test.m3u8` 兼容；清单 no-cache、穿越防护 | `TestHLSServing` |
+| 真实 HLS 拉流 | 示例流 → 网关重发布 → `live` | 实测 cam_002 live |
+| 前端 | 相机详情「视频接入」面板（协议/地址/状态/探测/启停）；截图 | `docs/screenshots/p53-media-gateway.png` |
+| 浏览器 E2E | 保存测试源后 `<video>` readyState=4 播放中、状态「直播中」 | CDP 实测 |
+| **修复的真实缺陷 1** | Chrome 159 `canPlayType` 返回 "maybe" 但原生 HLS 解析失败 → 改为优先 hls.js | 修复后播放正常 |
+| **修复的真实缺陷 2** | 切源重建播放列表导致 hls.js `manifestLoadError` 永久错误 → 3 次重试 + 重新挂载 | 保存后自动恢复播放 |
+| 网关测试 | `internal/media` 7 项（含真实 ffmpeg 集成，无 ffmpeg 自动 skip） | 全 PASS |
+| 回归 | `go test ./...`、`golangci-lint`、`pnpm typecheck/lint/build`、`make smoke` | ✅ 263/263 |
+
+## 197. 已知限制（P53.0）
+
+见 `docs/API_P53.md` §8：未接物理 RTSP 设备；统一转码 CPU 成本；`/hls/` 无鉴权；HLS 延迟 2–6s；ONVIF/GB28181 待 P56。
