@@ -2387,3 +2387,29 @@ values-prod 的镜像/域名/alertmanager webhookToken 需替换；MinIO 默认 
 ## 227. 已知限制（P68.0）
 
 见 `docs/API_P68.md` §7：导入仅 GeoJSON Polygons/OBJ v-f/简化 DXF（无 STL/IFC/STEP/DWG/glTF 上传）；孔洞忽略/凹多边形扇形近似/单材质无纹理；LOD 与实例化仅建议（未自动切换/实例化）；无减面、无异步任务、无资产版本/配额；glTF bytea 存储；公开 model.gltf（同静态模型信任模型）；transform 仅 API；标定用例合成非实拍、单应平面、阈值启发式、两套 DLT 实现交叉验证、报告手动生成、仅 CAM-001/002 实机标定。
+
+---
+
+# P69.0 最终交付验收记录（2026-12-28）
+
+## 228. 最终交付物与齐套核对
+
+| 交付物 | 文件 | 结果 |
+|---|---|---|
+| 用户手册 | `docs/USER_MANUAL.md`（14 章） | ✅ |
+| 培训材料 | `docs/TRAINING.md`（4h 讲师手册/8 演示/3 任务卡/10 题测验）、`docs/TRAINING_SLIDES.md`（30 页）、`docs/QUICK_REFERENCE.md` | ✅ |
+| 试运行方案与报告模板 | `docs/PILOT_PLAN.md`（4 周计划/组织/KPI/准入准出/10 演练/风险）、`docs/PILOT_REPORT_TEMPLATE.md` | ✅ |
+| PoC 报告 | `docs/POC_REPORT.md` | ✅ |
+| 验收指标实测表 | `docs/ACCEPTANCE_METRICS.md` | ✅ |
+| 缺口关闭矩阵 | `docs/GAP_CLOSURE_MATRIX.md`（P53–P69 全部关闭 + 外部/残余清单） | ✅ |
+| 安全清单 | `docs/SECURITY_CHECKLIST.md`（上线核对+签字） | ✅ |
+| 最终部署验证 | `scripts/final_acceptance.sh` → **13/13 PASS**（go test 50s、lint、web 3 项、推理 25 tests、mobile、标定、Helm、compose、smoke 263、API/Web 健康）；`docs/FINAL_ACCEPTANCE_REPORT.md` | ✅ |
+| 文档地图/里程碑/README/运维 | README（P0→P69）、`MILESTONES.md`（P69 行）、`README_MAP.md`、`OPERATIONS.md` §2.16 | ✅ |
+| 版本/提交/CI | Web 版本 **P69.0**（index/package/TopBar/LoginView，`mobile_check` 一致）；P69 commit + push；CI 7 job 全绿；工作区干净 | ✅ |
+
+## 229. 最终结论与外部依赖
+
+- **软件侧最终验收通过**：P53–P69（17 阶段）全部实现、测试、文档、部署验证、提交与 CI 全绿；`bash scripts/final_acceptance.sh` **PASS（13/13）**；`make smoke` **263/263**；Go 测试 **325** 函数/24 包；覆盖率 **65.2%**（≥62%）；静态检查 0；Helm lint/4 场景渲染 28/29/31/10/kubeconform 98/98；标定回归 4/4；浏览器 E2E 0 异常；100 QPS p95 0.93ms；截图 156 张、文档 80 篇。
+- **正式上线为有条件通过**：需完成外部依赖（现场真实摄像机/ONVIF/GB28181、GPU 模型与 mAP 评测、30 天试运行、等保三级正式测评、真实 K8s 集群/HPA/PDB/Ingress/helm test、Go 工具链升级 ≥1.26.12 复扫、备份恢复演练、真机矩阵）与 `docs/SECURITY_CHECKLIST.md` 必须项；方案 §13.2 现场指标未实测，**不标为已达成**。
+- **未关闭/后续项**：完整 OpenAPI 3 规范、调度器多副本唯一性、MFA/SSO、PWA/离线/推送等（`GAP_CLOSURE_MATRIX.md` §3）。
+- 证据：`docs/FINAL_ACCEPTANCE_REPORT.md`、`docs/ACCEPTANCE_METRICS.md`、`docs/POC_REPORT.md`、`docs/GAP_CLOSURE_MATRIX.md`、`docs/security/*`、`artifacts/final/`。

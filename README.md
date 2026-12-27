@@ -1,4 +1,4 @@
-# 基于视频监控系统的数字孪生安防平台（P0 → P68）
+# 基于视频监控系统的数字孪生安防平台（P0 → P69）
 
 > 一个**可直接运行**的视频监控数字孪生平台开源实现：检测数据接入 → 规则引擎 → 三维态势一张图 →
 > 告警处置/工单/值班/巡检 → 多租户隔离 → 可观测性，全链路端到端验证。
@@ -13,10 +13,10 @@
 | 快速索引 | 内容 |
 |---|---|
 | 文档地图 | [`docs/README_MAP.md`](docs/README_MAP.md)（所有文档的分组索引） |
-| 里程碑索引 | [`docs/MILESTONES.md`](docs/MILESTONES.md)（P0→P68 契约文档导航） |
+| 里程碑索引 | [`docs/MILESTONES.md`](docs/MILESTONES.md)（P0→P69 契约文档导航） |
 | 当前状态 | `make smoke` **263/263 PASS**（内存 + PostgreSQL 双跑）；`go test ./...` 全绿；覆盖率 **64.8%**（门禁 62%，含 PG 阶段 72%） |
 | API 规模 | **93 个** REST/WS 端点、19 张表、17 个幂等迁移 |
-| 验收记录 | [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md)（P0–P68 逐阶段真实输出） |
+| 验收记录 | [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md)（P0–P69 逐阶段真实输出） |
 | 安全须知 | [`SECURITY.md`](SECURITY.md)（**部署前必读**：替换默认密钥/口令、启用 HTTPS） |
 | 贡献指南 | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
 | 许可协议 | [MIT](LICENSE) |
@@ -55,7 +55,21 @@ make smoke               # 263 项端到端回归（约 2 分钟）
 make obs-up              # Prometheus :9090 + Grafana :3000（看板/告警）
 ```
 
-## 里程碑速览（P0 → P68）
+## 最终交付文档（P69）
+
+| 文档 | 用途 |
+|---|---|
+| [`docs/USER_MANUAL.md`](docs/USER_MANUAL.md) · [`docs/QUICK_REFERENCE.md`](docs/QUICK_REFERENCE.md) | 用户手册（14 章）· 一页速查卡 |
+| [`docs/TRAINING.md`](docs/TRAINING.md) · [`docs/TRAINING_SLIDES.md`](docs/TRAINING_SLIDES.md) | 培训材料（讲师手册/演示脚本/任务卡/测验）· 30 页幻灯片提纲 |
+| [`docs/PILOT_PLAN.md`](docs/PILOT_PLAN.md) · [`docs/PILOT_REPORT_TEMPLATE.md`](docs/PILOT_REPORT_TEMPLATE.md) | 试运行方案（4 周/准入准出/KPI/演练）· 试运行报告模板 |
+| [`docs/POC_REPORT.md`](docs/POC_REPORT.md) | PoC 报告（范围/架构/实测/§13.2 对照/外部依赖/结论） |
+| [`docs/ACCEPTANCE_METRICS.md`](docs/ACCEPTANCE_METRICS.md) · [`docs/GAP_CLOSURE_MATRIX.md`](docs/GAP_CLOSURE_MATRIX.md) | 验收指标实测表 · 缺口关闭矩阵 |
+| [`docs/SECURITY_CHECKLIST.md`](docs/SECURITY_CHECKLIST.md) · [`docs/FINAL_ACCEPTANCE_REPORT.md`](docs/FINAL_ACCEPTANCE_REPORT.md) | 上线安全清单 · 最终交付验收报告（含最终验收脚本结果） |
+| [`scripts/final_acceptance.sh`](scripts/final_acceptance.sh) | 本地全量最终验收（go test/lint/web/推理/mobile/标定/Helm/compose/smoke）→ 报告 |
+
+最终验收结论：**软件侧通过**（13/13 本地检查、smoke 263、CI 7 job、覆盖率 65.2%）；**正式上线有条件**（外部依赖见 `docs/GAP_CLOSURE_MATRIX.md` §3 与 `docs/SECURITY_CHECKLIST.md`）。
+
+## 里程碑速览（P0 → P69）
 
 | 阶段 | 主题 |
 |---|---|
@@ -105,6 +119,7 @@ make obs-up              # Prometheus :9090 + Grafana :3000（看板/告警）
 | P66 | 移动端适配（<=900px 响应式、底部导航+抽屉菜单、全屏事件处置/确认、移动视频预览 HLS、概览、登录页、触控与安全区、移动 E2E 截图） |
 | P67 | VLM 增强（OpenAI 兼容 VLM 适配器 + mock、事件快照/元数据 AI 复核、自然语言检索意图解析、SearchPanel/EventDetail 集成） |
 | P68 | 三维资产管线与标定验证（GeoJSON/OBJ/CAD(简化) → glTF + 场景配置/上传/LOD/实例化提示；标定误差验证脚本+用例+报告+Go 回归） |
+| P69 | 最终交付（用户手册、培训材料、试运行方案+报告模板、PoC 报告、验收指标实测表、缺口关闭矩阵、安全清单、最终部署验证脚本/报告） |
 
 完整逐轮记录见 [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md) 与 [`docs/MILESTONES.md`](docs/MILESTONES.md)。
 
@@ -119,7 +134,7 @@ make obs-up              # Prometheus :9090 + Grafana :3000（看板/告警）
 | 模拟器 | Python 3 标准库（无第三方依赖） |
 | 部署 | Docker Compose + Nginx（含 TLS 配置） |
 
-## 已知限制（现状，P68）
+## 已知限制（现状，P69）
 
 完整缺口审计见 [`docs/GAP_ANALYSIS.md`](docs/GAP_ANALYSIS.md)，逐阶段路线见 [`docs/ROADMAP_P53_P69.md`](docs/ROADMAP_P53_P69.md)。
 

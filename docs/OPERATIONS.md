@@ -296,6 +296,15 @@ python3 services/inference/infer_service.py --api http://127.0.0.1:8080 \
 - 写入标定：`POST /api/calibration/solve {camera_id, points}` → `PUT /api/cameras/{id}/calibration {matrix, rmse, max_residual, points_count}`（既有 P1 API；需 calibration 权限）。实机当前 CAM-001 ≈0.0001m / CAM-002 ≈0.118m（5 点）；其余未标定。
 - 限制：仅上述简化格式；孔洞忽略/凹多边形近似/单材质无纹理；LOD/实例化仅建议未自动；无减面/异步/版本/配额；公开 model URL；transform 仅 API；标定用例合成非实拍、单应平面、阈值启发式、报告手动生成；详见 `docs/API_P68.md` §7。
 
+### 2.16 最终交付与最终验收（P69）
+
+- **交付文档入口**：`README.md`「最终交付文档（P69）」/ `docs/README_MAP.md` §4：用户手册、速查卡、培训（讲师手册/幻灯片/任务卡/测验）、试运行方案+报告模板、PoC 报告、验收指标实测表、缺口关闭矩阵、上线安全清单、最终验收报告。
+- **最终验收脚本**：`bash scripts/final_acceptance.sh`（需要 API :8080 与 Web :5173 运行、本机 go/pnpm/helm/kubeconform/docker；默认 `RUN_SMOKE=1`）。依次执行：API/Web 健康、`go test ./...`、golangci-lint、`pnpm typecheck/lint/build`、推理单测、mobile_check、calibration_validate --check、k8s_drill render（helm lint+4 场景+kubeconform）、compose config、`make smoke` → 报告 `artifacts/final/FINAL_ACCEPTANCE_REPORT.md`（日志同目录 `commands.log` + 各检查 `.log`）；全部 PASS 退出 0。`RUN_SMOKE=0` 可跳过 live smoke。
+- **验收结论**：软件侧通过（本地 13/13 检查、smoke 263、CI 7 job、覆盖率 65.2%、Helm 98/98）；正式上线有条件（`docs/GAP_CLOSURE_MATRIX.md` §3 外部依赖 + `docs/SECURITY_CHECKLIST.md` 必须项 + 试运行签字）。
+- **上线前**：按 `docs/SECURITY_CHECKLIST.md` 逐项核对并签字（改密/密钥轮换/TLS/反代/网络/备份恢复/SIEM/等保/工具链升级）；按 `docs/PILOT_PLAN.md` 执行试运行并用 `PILOT_REPORT_TEMPLATE.md` 出报告；外部待办：现场真机、GPU 模型、集群部署、Go ≥1.26.12 升级复扫。
+- **回退**：`git revert`/镜像回滚；K8s `bash scripts/k8s_drill.sh rollback`；DB 用 `scripts/backup.sh` 备份恢复；发布前 `bash scripts/final_acceptance.sh` 回归。
+- 限制/未做项：完整 OpenAPI 3 规范、调度器多副本唯一性、MFA/SSO、PWA/离线/推送、真实集群/备份恢复演练（详见 `docs/GAP_CLOSURE_MATRIX.md` §3）。
+
 ### 2.1 多副本产物存储（P44）
 
 默认导出产物写在本地 `EXPORT_DIR`。多副本部署有两种共享方式：
