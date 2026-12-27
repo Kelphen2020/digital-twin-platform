@@ -62,7 +62,11 @@ stage_lint() {
   (cd apps/web && pnpm lint)
 }
 stage_simulator_lint() {
-  python3 -m py_compile services/simulator/*.py scripts/*.py
+  python3 -m py_compile services/simulator/*.py services/inference/*.py scripts/*.py || return 1
+  python3 -m unittest discover -s services/inference/tests >/dev/null 2>&1 || {
+    echo "inference service tests failed; run: python3 -m unittest discover -s services/inference/tests -v" >&2
+    return 1
+  }
   bash -n scripts/smoke.sh scripts/backup.sh scripts/restore.sh scripts/ci_local.sh
 }
 stage_web() {

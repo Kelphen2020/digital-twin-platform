@@ -99,7 +99,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m py_compile services/simulator/*.py scripts/*.py
+      - run: python -m py_compile services/simulator/*.py services/inference/*.py scripts/*.py
+      - run: python -m pip install --quiet pillow numpy
+      - name: Inference service tests
+        run: python -m unittest discover -s services/inference/tests -v
       - run: bash -n scripts/smoke.sh scripts/backup.sh scripts/restore.sh scripts/ci_local.sh
 
   smoke-memory:

@@ -1,20 +1,55 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import {
   apiErrorMessage,
   deleteGB28181Device,
   fetchGB28181Devices,
   fetchGB28181Streams,
+  fetchInferenceStatus,
   onvifDiscover,
+  probeInferenceProvider,
 } from '../api'
 import { useAuthStore } from '../store/auth'
 import { useTwinStore } from '../store/twin'
 import { pushToast } from '../store/ui'
-import type { DiscoveredOnvifDevice, GB28181Device, GB28181Stream } from '../types'
+import type { DiscoveredOnvifDevice, GB28181Device, GB28181Stream, InferenceStatusResponse } from '../types'
 
 const { state, importGB28181Source } = useTwinStore()
-const { can } = useAuthStore()
+const { state: authState, can } = useAuthStore()
 const canEdit = computed(() => can('camera:update'))
+const isAdmin = computed(() => authState.user?.role === 'admin')
+
+// ---- P57: AI inference service status ----
+const inference = ref<InferenceStatusResponse | null>(null)
+const inferenceError = ref('')
+const inferenceLoading = ref(false)
+const probingInference = ref(false)
+let inferenceTimer: number | null = null
+
+async function loadInference(): Promise<void> {
+  inferenceLoading.value = true
+  try {
+    inference.value = await fetchInferenceStatus()
+    inferenceError.value = ''
+  } catch (error) {
+    inferenceError.value = apiErrorMessage(error)
+  } finally {
+    inferenceLoading.value = false
+  }
+}
+
+async function probeInference(): Promise<void> {
+  probingInference.value = true
+  try {
+    await probeInferenceProvider()
+    pushToast('已探测外部推理 provider', 'info')
+    await loadInference()
+  } catch (error) {
+    pushToast(apiErrorMessage(error), 'error')
+  } finally {
+    probingInference.value = false
+  }
+}
 
 // ---- ONVIF discovery ----
 const discovering = ref(false)
@@ -96,7 +131,15 @@ async function removeBinding(device: GB28181Device): Promise<void> {
   }
 }
 
-onMounted(() => void loadGB())
+onMounted(() => {
+  void loadGB()
+  void loadInference()
+  inferenceTimer = window.setInterval(() => void loadInference(), 5000)
+})
+
+onBeforeUnmount(() => {
+  if (inferenceTimer !== null) window.clearInterval(inferenceTimer)
+})
 </script>
 
 <template>
@@ -107,6 +150,62 @@ onMounted(() => void loadGB())
         <p class="wall-sub">ONVIF 局域网发现 · GB28181 外部媒体网关流绑定</p>
       </div>
     </header>
+
+    <details class="wall-config" open>
+      <summary>AI 推理服务（心跳 + 外部 provider 健康）</summary>
+      <div class="source-actions">
+        <button class="ghost-btn" :disabled="inferenceLoading" @click="loadInference">
+          {{ inferenceLoading ? '刷新中…' : '刷新状态' }}
+        </button>
+        <button
+          class="ghost-btn"
+          :disabled="!isAdmin || probingInference || !inference?.provider_configured"
+          @click="probeInference"
+        >
+          {{ probingInference ? '探测中…' : '探测外部推理 provider' }}
+        </button>
+        <span class="wall-pageinfo">心跳超过 {{ inference?.stale_after_seconds ?? 30 }}s 未更新判定离线</span>
+      </div>
+      <p v-if="inferenceError" class="form-error">{{ inferenceError }}</p>
+      <div v-if="inference" class="infer-card">
+        <template v-if="inference.heartbeat_present && inference.heartbeat">
+          <div class="infer-row">
+            <span class="infer-dot" :class="{ stale: inference.heartbeat.stale }" />
+            <strong>{{ inference.heartbeat.service }}</strong>
+            <span class="wall-pageinfo">
+              {{ inference.heartbeat.version || '—' }} ·
+              {{ inference.heartbeat.stale ? '心跳超时' : '在线' }} ·
+              {{ inference.heartbeat.age_seconds?.toFixed(1) }}s 前
+            </span>
+          </div>
+          <p class="wall-hint">
+            后端 {{ inference.heartbeat.backend }} · 模型 {{ inference.heartbeat.model || '—' }} · 相机
+            {{ (inference.heartbeat.cameras ?? []).join(', ') || '—' }}
+          </p>
+          <p class="wall-hint">
+            帧 {{ inference.heartbeat.frames_total }} · 检测 {{ inference.heartbeat.detections_total }} ·
+            入库批次 {{ inference.heartbeat.ingested_total }} · 平均检测
+            {{ (inference.heartbeat.avg_detect_ms ?? 0).toFixed(1) }}ms · 周期
+            {{ (inference.heartbeat.avg_cycle_ms ?? 0).toFixed(0) }}ms
+          </p>
+          <p v-if="inference.heartbeat.last_error" class="form-error">最近错误：{{ inference.heartbeat.last_error }}</p>
+        </template>
+        <p v-else class="wall-hint">
+          尚未收到推理服务心跳。启动：
+          <code>python3 services/inference/infer_service.py --api http://127.0.0.1:8080</code>
+        </p>
+        <p v-if="inference.provider_configured && inference.provider" class="wall-hint">
+          外部 provider：{{ inference.provider.reachable ? '可达' : '不可达' }} ·
+          {{ inference.provider.service || inference.provider.endpoint }} ·
+          {{ inference.provider.backend || '—' }}/{{ inference.provider.model || '—' }} ·
+          {{ inference.provider.latency_ms }}ms
+        </p>
+        <p v-if="inference.provider_configured && inference.provider?.error" class="form-error">{{ inference.provider.error }}</p>
+        <p v-if="!inference.provider_configured" class="wall-hint">
+          未配置 INFERENCE_PROVIDER_URL（对外部 provider 的 /health 健康探测；心跳上报不需要它）。
+        </p>
+      </div>
+    </details>
 
     <details class="wall-config" open>
       <summary>ONVIF 设备发现（WS-Discovery，2s）</summary>

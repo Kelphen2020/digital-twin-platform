@@ -1068,3 +1068,49 @@ export interface GB28181Device {
   created_at?: string
   updated_at?: string
 }
+
+
+/** P57：推理服务心跳（POST /api/inference/heartbeat）。 */
+export interface InferenceHeartbeat {
+  service: string
+  version?: string
+  backend: string
+  model?: string
+  cameras?: string[]
+  interval_seconds?: number
+  frames_total: number
+  detections_total: number
+  ingested_total: number
+  last_frame_at?: string
+  last_detection_at?: string
+  avg_detect_ms?: number
+  avg_cycle_ms?: number
+  last_error?: string
+  received_at?: string
+  age_seconds?: number
+  stale?: boolean
+  remote_addr?: string
+}
+
+export interface InferenceProviderHealth {
+  reachable: boolean
+  endpoint: string
+  status?: string
+  service?: string
+  version?: string
+  backend?: string
+  model?: string
+  cameras?: string[]
+  latency_ms?: number
+  error?: string
+  checked_at?: string
+}
+
+export interface InferenceStatusResponse {
+  heartbeat_present: boolean
+  heartbeat?: InferenceHeartbeat | null
+  stale_after_seconds: number
+  expected_classes: string[]
+  provider_configured: boolean
+  provider?: InferenceProviderHealth | null
+}

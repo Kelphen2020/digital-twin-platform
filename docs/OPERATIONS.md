@@ -126,6 +126,27 @@ curl -s -X POST localhost:8080/api/admin/archive/restore \
 
 侧栏「巡逻」：1/4/9/16 分屏；选相机序列保存为预设（布局/停留时长/自动轮播）；「大屏模式」全屏覆盖层。
 
+### 2.4 AI 推理服务（P57）
+
+`services/inference` 是一个可运行的本地 CPU 推理进程（Python 3 + Pillow + numpy + ffmpeg）。
+它替代 simulator：抓帧 → 检测 → `POST /api/ingest/detections` → 事件 → 三维。
+
+```bash
+python3 services/inference/infer_service.py --api http://127.0.0.1:8080 \
+  --username admin --password Admin@123456 --backend motion --interval 2 \
+  --port 18090 --cameras cam_001 --verbose
+```
+
+- 抓帧优先用相机 `stream_url` 的网关 HLS（`http://<api>/hls/...`），其次相机源（rtsp/hls/file），最后 lavfi 测试源；
+- 默认 `motion` 后端（前景/连通域启发式，person/vehicle 两类，**不是训练模型**）；
+  `--backend yolo` 需 `pip install ultralytics` 并准备权重（`--yolo-weights`），本机未验证；
+- `GET http://127.0.0.1:18090/health`、`/stats`；`POST /detect` 提供通用检测 HTTP 契约；
+- 平台侧 `GET /api/inference/status` 查看心跳与外部 provider 健康；`INFERENCE_PROVIDER_URL` 指向
+  `http://127.0.0.1:18090` 时额外做 `/health` 探测；心跳超过 `INFERENCE_STALE_SECONDS`（默认 30s）判离线；
+- 心跳与 ingest 共用 `INGEST_TOKEN` 保护（配置了则服务要带 `--ingest-token`）；
+- 排障：状态卡片「尚未收到心跳」→ 看进程日志与 `--cameras`；`provider 不可达` → 检查 URL/端口；
+  相机一直无检测 → 确认相机 `stream_url` 可播、画面确有运动（motion 后端需要帧间变化）。
+
 ### 2.1 多副本产物存储（P44）
 
 默认导出产物写在本地 `EXPORT_DIR`。多副本部署有两种共享方式：

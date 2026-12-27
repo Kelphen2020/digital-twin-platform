@@ -2116,3 +2116,26 @@ SKIP  smoke (postgres)  (--quick)
 
 见 `docs/API_P56.md` §8：未接物理设备/真实 WVP+ZLM；ONVIF 仅 Profile S 基础能力；GB28181 信令由外部平台负责；
 不自动重绑；相机凭据明文存 DB（输出脱敏）；无自签证书/代理支持。
+
+---
+
+# P57.0 验收记录（2026-12-28 凌晨）
+
+## 204. AI 推理接入
+
+| 项 | 说明 | 证据 |
+|---|---|---|
+| 推理服务 | `services/inference`（Pillow+numpy，stdlib HTTP）：相机发现→ffmpeg 抓帧→检测→ingest→心跳；CLI/env/`--once` | 21 项 unittest 全 PASS（1 skip） |
+| 检测后端 | 默认 `motion` 前景检测（person/vehicle 启发式）；可选 `yolo`（未装依赖，代码路径+文档） | 单测 8 项 |
+| 平台 API | `POST /api/inference/heartbeat`（ingest token 保护）、`GET /api/inference/status`（stale 判定 + provider 健康）、`POST /api/inference/probe`（admin） | Go 单测 4 项 + API 测试 3 项 |
+| provider 适配 | `INFERENCE_PROVIDER_URL` → `GET /health` 探测（latency/可达）；`internal/inference` 客户端 | 假 provider 测试 + 实机可达 |
+| 前端 | 「接入」页签 AI 推理卡片（心跳/后端/模型/统计/延迟/provider，5s 轮询，admin 探测按钮） | 浏览器 E2E，截图 `p57-inference.png`、`p57-events.png` |
+| 实机端到端 | cam_001 gateway HLS → motion → ingest → 事件：25 帧/49 检测/17 批/9 accepted → 26 事件（vehicle 21/person 5） | 实测 |
+| 性能基线 | 抓帧 ~47–50ms；检测 avg 1.76ms / p95 3.05ms；周期 avg 51.4ms / p95 55.2ms | `/health` + 日志 |
+| 修复 | 平台重启窗口的 heartbeat 错误长期残留 → 干净周期清空 `last_error` | 修复后 `last_error: None` |
+| 回归 | `go test ./...`、`golangci-lint`、`pnpm typecheck/lint/build`、`make smoke`、CI | ✅ |
+
+## 205. 已知限制（P57.0）
+
+见 `docs/API_P57.md` §8：默认 motion 非训练模型（无 mAP 语义）；YOLO 未实机验证；无 GPU/批处理；
+无 Triton 协议；心跳仅内存；无检测快照/误报反馈（P58/P60）。

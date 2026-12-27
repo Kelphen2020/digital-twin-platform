@@ -63,6 +63,10 @@ type Config struct {
 	GB28181MediaSecret          string
 	GB28181RTSPBase             string
 	GB28181TimeoutSeconds       int
+	InferenceProviderURL        string
+	InferenceProviderToken      string
+	InferenceTimeoutSeconds     int
+	InferenceStaleSeconds       int
 	OverviewCacheSeconds        int
 	ExportPresignSeconds        int
 	ExportDownloadTokenSeconds  int
@@ -127,6 +131,10 @@ func Load() Config {
 		GB28181MediaSecret:          env("GB28181_MEDIA_SECRET", ""),
 		GB28181RTSPBase:             env("GB28181_RTSP_BASE", ""),
 		GB28181TimeoutSeconds:       envInt("GB28181_TIMEOUT_SECONDS", 5),
+		InferenceProviderURL:        env("INFERENCE_PROVIDER_URL", ""),
+		InferenceProviderToken:      env("INFERENCE_PROVIDER_TOKEN", ""),
+		InferenceTimeoutSeconds:     envInt("INFERENCE_TIMEOUT_SECONDS", 3),
+		InferenceStaleSeconds:       envInt("INFERENCE_STALE_SECONDS", 30),
 		OverviewCacheSeconds:        envInt("OVERVIEW_CACHE_SECONDS", 5),
 		ExportPresignSeconds:        envInt("EXPORT_PRESIGN_SECONDS", 600),
 		ExportDownloadTokenSeconds:  envInt("EXPORT_DOWNLOAD_TOKEN_SECONDS", 300),

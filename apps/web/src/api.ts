@@ -568,6 +568,18 @@ export async function deleteGB28181Device(id: string): Promise<{ ok: boolean }> 
   return requestJson(`/api/gb28181/devices/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
 
+// ---------------- P57：AI 推理服务状态 ----------------
+
+/** GET /api/inference/status — 最近推理心跳 + 外部 provider 健康。 */
+export async function fetchInferenceStatus(): Promise<import('./types').InferenceStatusResponse> {
+  return requestJson<import('./types').InferenceStatusResponse>('/api/inference/status')
+}
+
+/** POST /api/inference/probe — 主动探测外部推理 provider（admin）。 */
+export async function probeInferenceProvider(): Promise<{ provider: import('./types').InferenceProviderHealth }> {
+  return requestJson('/api/inference/probe', { method: 'POST' })
+}
+
 /** GET /api/events?limit=N → 按发生时间倒序的事件列表。 */
 export async function fetchEvents(limit = 100): Promise<EventListResponse> {
   const data = await requestJson<EventListResponse>(`/api/events?limit=${limit}`)

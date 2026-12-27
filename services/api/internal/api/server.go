@@ -30,6 +30,7 @@ import (
 	"digital-twin-platform/api/internal/bus"
 	"digital-twin-platform/api/internal/calib"
 	"digital-twin-platform/api/internal/gb28181"
+	"digital-twin-platform/api/internal/inference"
 	"digital-twin-platform/api/internal/media"
 	"digital-twin-platform/api/internal/metrics"
 	"digital-twin-platform/api/internal/model"
@@ -85,6 +86,10 @@ type Server struct {
 	onvifDiscoveryTimeout time.Duration
 	onvifDiscoveryTarget  string
 	gbAdapter             *gb28181.Adapter
+	inferenceProvider     *inference.Client
+	inferenceStale        time.Duration
+	inferenceMu           sync.Mutex
+	inferenceHeartbeat    *inferenceHeartbeat
 	downloadTokens        *downloadTokenStore
 	archive               *archiveSettings
 	lastArchive           []archiveResult
@@ -161,6 +166,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/cameras/{id}/onvif", s.handleGetCameraOnvif)
 	mux.HandleFunc("GET /api/gb28181/streams", s.handleGB28181Streams)
 	mux.HandleFunc("POST /api/gb28181/import", s.handleGB28181Import)
+	mux.HandleFunc("GET /api/inference/status", s.handleInferenceStatus)
+	mux.HandleFunc("POST /api/inference/heartbeat", s.handleInferenceHeartbeat)
+	mux.HandleFunc("POST /api/inference/probe", s.handleInferenceProbe)
 	mux.HandleFunc("GET /api/gb28181/devices", s.handleGB28181Devices)
 	mux.HandleFunc("DELETE /api/gb28181/devices/{id}", s.handleGB28181Delete)
 	mux.HandleFunc("PUT /api/cameras/{id}/recording", s.handleSetCameraRecording)
@@ -316,7 +324,7 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 		case "/api/health", "/metrics", "/api/auth/login", "/api/auth/refresh", "/api/auth/logout":
 			next.ServeHTTP(w, r)
 			return
-		case "/api/ingest/detections":
+		case "/api/ingest/detections", "/api/inference/heartbeat":
 			if s.ingestToken != "" {
 				presented := r.Header.Get("X-Ingest-Token")
 				if subtle.ConstantTimeCompare([]byte(presented), []byte(s.ingestToken)) != 1 {

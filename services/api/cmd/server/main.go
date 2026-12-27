@@ -20,6 +20,7 @@ import (
 	"digital-twin-platform/api/internal/config"
 	"digital-twin-platform/api/internal/exports"
 	"digital-twin-platform/api/internal/gb28181"
+	"digital-twin-platform/api/internal/inference"
 	"digital-twin-platform/api/internal/media"
 	"digital-twin-platform/api/internal/metrics"
 	"digital-twin-platform/api/internal/model"
@@ -176,6 +177,17 @@ func run() error {
 		log.Printf("api: gb28181 media gateway adapter configured (%s)", cfg.GB28181MediaAPI)
 	} else {
 		log.Printf("api: gb28181 adapter disabled (set GB28181_MEDIA_API; e.g. ZLMediaKit HTTP API)")
+	}
+
+	// P57: optional external inference provider health probe + heartbeat staleness.
+	inferenceStale := time.Duration(cfg.InferenceStaleSeconds) * time.Second
+	if cfg.InferenceProviderURL != "" {
+		server.SetInferenceProvider(inference.NewClient(cfg.InferenceProviderURL, cfg.InferenceProviderToken,
+			time.Duration(cfg.InferenceTimeoutSeconds)*time.Second), inferenceStale)
+		log.Printf("api: inference provider health checks enabled (%s)", cfg.InferenceProviderURL)
+	} else {
+		server.SetInferenceProvider(nil, inferenceStale)
+		log.Printf("api: inference provider URL not set (heartbeats from services/inference are still accepted)")
 	}
 
 	server.LoadSettings(ctx)
