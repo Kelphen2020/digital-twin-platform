@@ -114,9 +114,19 @@ need("max-width" not in video or True, "noop")
 need("aria-label=\"选择相机\"" in video or 'role="tablist"' in video, "MobileVideoPanel: camera strip needs accessible tablist")
 
 # --- versions ---
+# The mobile adaptation landed in P66.0; later phases bump the marker (P67.0, …).
+# Require a consistent P66+ version marker instead of pinning exactly P66.0.
+def version_number(text):
+    found = [int(value) for value in re.findall(r"P(\d+)\.0", text)]
+    return found[0] if found else None
+
+seen_versions = {}
 for rel, text in [("apps/web/index.html", html), ("apps/web/package.json", pkg), ("apps/web/src/components/TopBar.vue", topbar), ("apps/web/src/components/LoginView.vue", login)]:
-    need("P66.0" in text, f"{rel}: version marker P66.0 missing")
-need("演示环境" in login and "P66.0" in login, "LoginView: footer version P66.0 missing")
+    number = version_number(text)
+    need(number is not None and number >= 66, f"{rel}: version marker P66.0+ missing (got {number})")
+    seen_versions[rel] = number
+need(len(set(seen_versions.values())) == 1, f"version markers are inconsistent across files: {seen_versions}")
+need("演示环境" in login and version_number(login) is not None, "LoginView: footer version marker missing")
 
 if fails:
     print(f"FAIL: {len(fails)} mobile-contract problem(s):", file=sys.stderr)
