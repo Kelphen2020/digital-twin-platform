@@ -1,0 +1,59 @@
+Digital Twin Platform {{ .Chart.AppVersion }} (chart {{ .Chart.Version }}) installed as release "{{ .Release.Name }}" in namespace "{{ .Release.Namespace }}".
+
+Components (enabled):
+  - api        : {{ .Values.api.replicaCount }} replica(s){{ if .Values.api.hpa.enabled }} (HPA {{ .Values.api.hpa.minReplicas }}–{{ .Values.api.hpa.maxReplicas }} replicas, CPU {{ .Values.api.hpa.targetCPUUtilizationPercentage }}%){{ end }}
+  - web/nginx  : {{ .Values.web.replicaCount }} replica(s)
+  - postgres   : {{ if .Values.postgres.enabled }}bundled StatefulSet{{ else }}external ({{ .Values.externalDatabase.host }}){{ end }}
+  - minio      : {{ if .Values.minio.enabled }}bundled Deployment{{ else }}external S3 ({{ .Values.exports.s3.endpoint }}){{ end }}
+  - observability: prometheus={{ .Values.observability.prometheus.enabled }} alertmanager={{ .Values.observability.alertmanager.enabled }} grafana={{ .Values.observability.grafana.enabled }}
+  - migration Job: {{ if .Values.migrations.enabled }}enabled (helm hook: {{ .Values.migrations.hook }}){{ else }}disabled{{ end }}
+
+1) Access the web UI (port-forward):
+   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "dtp.fullname" . }}-web 8081:{{ .Values.web.service.port }}
+   # then open http://127.0.0.1:8081  (demo accounts: admin / Admin@123456; change in production)
+{{- if .Values.ingress.enabled }}
+
+   Ingress is enabled for host(s):{{ range .Values.ingress.hosts }} {{ .host }}{{ end }}
+{{- end }}
+
+2) API health:
+   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "dtp.fullname" . }}-api {{ .Values.api.service.port }}:{{ .Values.api.service.port }}
+   curl http://127.0.0.1:{{ .Values.api.service.port }}/api/health
+
+3) Observability (if enabled):
+   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "dtp.fullname" . }}-grafana {{ .Values.observability.grafana.port }}:{{ .Values.observability.grafana.port }}
+   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "dtp.fullname" . }}-prometheus {{ .Values.observability.prometheus.port }}:{{ .Values.observability.prometheus.port }}
+   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "dtp.fullname" . }}-alertmanager {{ .Values.observability.alertmanager.port }}:{{ .Values.observability.alertmanager.port }}
+
+4) Migration Job:
+   kubectl -n {{ .Release.Namespace }} get jobs -l app.kubernetes.io/component=migrate
+   kubectl -n {{ .Release.Namespace }} logs job/{{ include "dtp.fullname" . }}-migrate-{{ .Release.Revision }}
+   The API also auto-migrates under an advisory lock at startup (idempotent).
+
+5) Helm test:
+   helm test {{ .Release.Name }} -n {{ .Release.Namespace }}
+
+{{- if not .Values.secrets.existingSecret }}
+
+WARNING: the chart created a Secret from default values. Change JWT_SECRET,
+INGEST_TOKEN, ALERT_WEBHOOK_TOKEN, POSTGRES_PASSWORD, MINIO_ROOT_PASSWORD and
+GRAFANA_ADMIN_PASSWORD (or set secrets.existingSecret) before exposing this release.
+{{- else }}
+
+Using existing Secret "{{ .Values.secrets.existingSecret }}": make sure it contains
+JWT_SECRET, INGEST_TOKEN, ALERT_WEBHOOK_TOKEN, DATABASE_URL, POSTGRES_PASSWORD,
+MINIO_ROOT_PASSWORD, GRAFANA_ADMIN_PASSWORD and S3_SECRET_KEY.
+{{- if and .Values.observability.alertmanager.enabled (not .Values.observability.alertmanager.webhookToken) }}
+
+WARNING: observability.alertmanager.webhookToken is empty while secrets.existingSecret
+is set — Alertmanager would send a mismatched token. Set it to the same value as the
+Secret's ALERT_WEBHOOK_TOKEN.
+{{- end }}
+{{- end }}
+
+Notes:
+  - Multi-replica API: event bus is memory/jsonl and per-pod; exports are shared via
+    MinIO/S3; cross-pod realtime fan-out and local media/recordings are NOT shared.
+    For single-node/local clusters use values-local.yaml (1 replica, no HPA, PVC data).
+  - HPA requires metrics-server in the cluster; PDB protects voluntary disruptions.
+  - See docs/DEPLOY_K8S.md and scripts/k8s_drill.sh for the full runbook and drill.

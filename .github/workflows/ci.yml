@@ -171,3 +171,32 @@ jobs:
       - name: API log on failure
         if: failure()
         run: tail -100 /tmp/api.log
+
+  helm:
+    name: helm chart (lint + render + kubeconform)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python3 -m pip install --quiet pyyaml
+      - name: Install kubeconform
+        run: |
+          curl -fsSL -o /tmp/kubeconform.tar.gz https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz
+          tar -xzf /tmp/kubeconform.tar.gz -C /tmp kubeconform
+          sudo mv /tmp/kubeconform /usr/local/bin/kubeconform
+      - name: Helm lint + template render + kubeconform + structure checks
+        run: bash scripts/k8s_drill.sh render --report artifacts/k8s/DEPLOY_DRILL_REPORT.md
+      - name: Upload rendered manifests and drill report
+        uses: actions/upload-artifact@v4
+        with:
+          name: k8s-render
+          path: |
+            artifacts/k8s/DEPLOY_DRILL_REPORT.md
+            artifacts/k8s/rendered-*.yaml
+            artifacts/k8s/render-check.log
+          if-no-files-found: warn

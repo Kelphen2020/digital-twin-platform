@@ -1,0 +1,440 @@
+{
+  "title": "数字孪生安防平台 · 运行概览（含多租户）",
+  "uid": "dtp-overview",
+  "schemaVersion": 39,
+  "version": 2,
+  "refresh": "10s",
+  "panels": [
+    {
+      "type": "stat",
+      "title": "事件总数",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "expr": "sum(dsh_twin_events_total)",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        }
+      }
+    },
+    {
+      "type": "stat",
+      "title": "在线相机",
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "expr": "dsh_twin_cameras_online",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        }
+      }
+    },
+    {
+      "type": "stat",
+      "title": "WS 连接",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "expr": "dsh_twin_ws_clients",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "通知失败",
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "expr": "dsh_twin_notifications_total{result=\"failed\"}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          }
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "事件速率",
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(dsh_twin_events_total[1m]))",
+          "refId": "A",
+          "legendFormat": "events/s"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "通知 / 升级 / 派单",
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(dsh_twin_notifications_total{result=\"ok\"}[1m]))",
+          "refId": "A",
+          "legendFormat": "notify ok/s"
+        },
+        {
+          "expr": "sum(rate(dsh_twin_notifications_total{result=\"failed\"}[1m]))",
+          "refId": "B",
+          "legendFormat": "notify fail/s"
+        },
+        {
+          "expr": "sum(rate(dsh_twin_escalations_total[1m]))",
+          "refId": "C",
+          "legendFormat": "escalations/s"
+        },
+        {
+          "expr": "sum(rate(dsh_twin_duty_dispatches_total[1m]))",
+          "refId": "D",
+          "legendFormat": "duty dispatch/s"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "注入延迟 p95",
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "rate(dsh_twin_ingest_duration_seconds_sum[1m]) / rate(dsh_twin_ingest_duration_seconds_count[1m])",
+          "refId": "A",
+          "legendFormat": "avg s"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "工单 / 抑制",
+      "gridPos": {
+        "x": 12,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(dsh_twin_orders_total[1m]))",
+          "refId": "A",
+          "legendFormat": "orders/s"
+        },
+        {
+          "expr": "sum(rate(dsh_twin_notifications_suppressed_total[1m]))",
+          "refId": "B",
+          "legendFormat": "suppressed/s"
+        },
+        {
+          "expr": "sum(rate(dsh_twin_duty_skipped_total[1m]))",
+          "refId": "C",
+          "legendFormat": "duty skipped/s"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "事件总线",
+      "gridPos": {
+        "x": 0,
+        "y": 20,
+        "w": 24,
+        "h": 7
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(dsh_twin_bus_published_total[1m]))",
+          "refId": "A",
+          "legendFormat": "published/s"
+        },
+        {
+          "expr": "sum(rate(dsh_twin_bus_replayed_total[1m]))",
+          "refId": "B",
+          "legendFormat": "replayed/s"
+        },
+        {
+          "expr": "dsh_twin_bus_lag",
+          "refId": "C",
+          "legendFormat": "lag"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "WebSocket 帧 / 丢弃",
+      "gridPos": {
+        "x": 0,
+        "y": 27,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(dsh_twin_ws_frames_total[1m]))",
+          "refId": "A",
+          "legendFormat": "frames/s"
+        },
+        {
+          "expr": "sum(rate(dsh_twin_ws_dropped_total[1m]))",
+          "refId": "B",
+          "legendFormat": "dropped/s"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "轨迹写入 / 广播 / 限流",
+      "gridPos": {
+        "x": 12,
+        "y": 27,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(dsh_twin_track_points_written_total[1m]))",
+          "refId": "A",
+          "legendFormat": "written/s"
+        },
+        {
+          "expr": "sum(rate(dsh_twin_track_points_broadcast_total[1m]))",
+          "refId": "B",
+          "legendFormat": "broadcast/s"
+        },
+        {
+          "expr": "sum(rate(dsh_twin_ingest_rejected_total[1m]))",
+          "refId": "C",
+          "legendFormat": "rejected/s"
+        }
+      ]
+    },
+    {
+      "type": "row",
+      "title": "多租户（P35）",
+      "gridPos": {
+        "x": 0,
+        "y": 36,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false
+    },
+    {
+      "type": "stat",
+      "title": "租户总数",
+      "gridPos": {
+        "x": 0,
+        "y": 37,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "expr": "count(count by (tenant) (dsh_twin_tenant_requests_total))",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        }
+      }
+    },
+    {
+      "type": "stat",
+      "title": "租户请求速率（Top）",
+      "gridPos": {
+        "x": 6,
+        "y": 37,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "expr": "topk(5, sum by (tenant) (rate(dsh_twin_tenant_requests_total{tenant=~\"$tenant\"}[1m])))",
+          "refId": "A",
+          "legendFormat": "{{tenant}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        }
+      }
+    },
+    {
+      "type": "stat",
+      "title": "租户在线相机",
+      "gridPos": {
+        "x": 12,
+        "y": 37,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "expr": "sum by (tenant) (dsh_twin_tenant_cameras_online{tenant=~\"$tenant\"})",
+          "refId": "A",
+          "legendFormat": "{{tenant}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        }
+      }
+    },
+    {
+      "type": "stat",
+      "title": "配额拒绝（5m）",
+      "gridPos": {
+        "x": 18,
+        "y": 37,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "expr": "sum by (tenant) (increase(dsh_twin_tenant_quota_exceeded_total{tenant=~\"$tenant\"}[5m]))",
+          "refId": "A",
+          "legendFormat": "{{tenant}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              },
+              {
+                "color": "red",
+                "value": 10
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "租户 ingest 速率",
+      "gridPos": {
+        "x": 0,
+        "y": 41,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum by (tenant) (rate(dsh_twin_tenant_ingest_total{tenant=~\"$tenant\"}[1m]))",
+          "refId": "A",
+          "legendFormat": "{{tenant}}"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "租户配额拒绝明细",
+      "gridPos": {
+        "x": 12,
+        "y": 41,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum by (tenant, dimension) (increase(dsh_twin_tenant_quota_exceeded_total{tenant=~\"$tenant\"}[5m]))",
+          "refId": "A",
+          "legendFormat": "{{tenant}} / {{dimension}}"
+        },
+        {
+          "expr": "sum by (tenant) (increase(dsh_twin_export_jobs_purged_total[10m]))",
+          "refId": "B",
+          "legendFormat": "{{tenant}} purged"
+        }
+      ]
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "tenant",
+        "label": "租户",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(dsh_twin_tenant_requests_total, tenant)",
+          "refId": "A"
+        },
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        },
+        "refresh": 2
+      }
+    ]
+  }
+}

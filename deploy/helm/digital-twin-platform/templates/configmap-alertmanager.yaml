@@ -1,0 +1,29 @@
+{{- if .Values.observability.alertmanager.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "dtp.fullname" . }}-alertmanager-config
+  labels:
+    {{- include "dtp.labels" (dict "root" . "component" "alertmanager") | nindent 4 }}
+data:
+  alertmanager.yml: |
+    global:
+      resolve_timeout: 5m
+
+    route:
+      receiver: dtp-webhook
+      group_by: ['alertname', 'instance']
+      group_wait: {{ .Values.observability.alertmanager.groupWait }}
+      group_interval: {{ .Values.observability.alertmanager.groupInterval }}
+      repeat_interval: {{ .Values.observability.alertmanager.repeatInterval }}
+
+    receivers:
+      - name: dtp-webhook
+        webhook_configs:
+          - url: 'http://{{ include "dtp.fullname" . }}-api:{{ .Values.api.service.port }}/api/alerts/alertmanager'
+            send_resolved: true
+            http_config:
+              authorization:
+                type: Bearer
+                credentials: '{{ include "dtp.alertmanagerWebhookToken" . }}'
+{{- end }}

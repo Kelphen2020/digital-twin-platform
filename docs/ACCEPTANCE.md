@@ -2301,3 +2301,27 @@ q 为 ILIKE；facets 上限 5000；同行仅同相机/依赖 track_id+世界坐�
 见 `docs/API_P64.md` §9：日志按大小轮转无归档清理；留存单副本/无分布式锁/未分批；屏幕水印为前端 DOM 覆盖层（非帧烧录/可被开发者工具移除）；
 脱敏仅 attributes 字符串/自动报表与 webhook 不脱敏；Alertmanager 仅 webhook 转发、逐条串行、无路由/去重；扫描工具外部网络依赖、Go 标准库待升级、pnpm audit 误报待复扫、Python 未锁定；
 等保自评不构成测评结论，物理/边界/MFA/SSO/KMS/SIEM/异地备份/制度人员/测评属外部依赖。
+
+---
+
+# P65.0 验收记录（2026-12-28 凌晨）
+
+## 220. Kubernetes / Helm 部署
+
+| 项 | 说明 | 证据 |
+|---|---|---|
+| Helm chart | `deploy/helm/digital-twin-platform`（chart 0.65.0 / appVersion P65.0，34 模板）：api（HPA 2–6 + PDB + 3 探针 + 非 root 安全上下文 + ConfigMap/Secret envFrom + S3 secretKeyRef + checksum 滚动）、web/nginx（ConfigMap 反代 /api /ws /hls /recordings + /healthz 探针 + PDB）、PostgreSQL/PostGIS StatefulSet（volumeClaimTemplates + pg_isready）、MinIO（PVC/探针）、Prometheus（scrape api + alerts.yml + alerting→alertmanager）、Alertmanager（webhook→api /api/alerts/alertmanager + Bearer token 一致 + send_resolved）、Grafana（datasource/dashboard provisioning）、Ingress（host/TLS/annotations）、迁移 Job、helm test、ServiceAccount、Secret、labels | `templates/`、`values.yaml`、`values-local.yaml`、`values-prod.yaml` |
+| 迁移 Job / `api migrate` | `cmd/server/main.go` 新增 `api migrate`（advisory lock 迁移后退出）；Job `<fullname>-migrate-<rev>`：helm hook `post-install,post-upgrade`、delete-policy、args `[migrate]`、envFrom api ConfigMap+Secret、OnFailure、backoffLimit 6、ttl 600；API 启动自动迁移幂等兜底 | 真实 PostgreSQL 16+PostGIS 容器：首次 & 二次 `api migrate` 均 exit 0；表存在；渲染校验 hook/args/envFrom |
+| 演练脚本 | `scripts/k8s_drill.sh`（render/deploy/status/smoke/rollback/uninstall/all）、`scripts/k8s_render_check.py`（4 场景结构断言）；Makefile `k8s-render/deploy/status/smoke/rollback/down` | `bash -n`；render 实跑；`docs/DEPLOY_DRILL_REPORT.md` |
+| 渲染/校验（本机实测） | helm v3.16.4 lint（default/local/prod 全 PASS）；template 4 场景：default 28 / local 29 / prod 31 / external 10 资源；kubeconform 0.6.7 strict（K8s 1.30.0 schema，jsDelivr/ghproxy 镜像）**全部 Valid（98/98）**；结构校验 4 场景 PASS | `docs/DEPLOY_DRILL_REPORT.md`、artifacts/k8s/* |
+| compose 仍可用 | 修复 `deploy/docker-compose.yml` 重复 `minio` / 重复 `minio-data` 键（合并为 s3/full profile 单服务，保留 console 9001）；`docker compose config -q` 默认与 `--profile full` 均 PASS | `artifacts/k8s/compose-config.log` |
+| CI | `.github/workflows/ci.yml` 新增 `helm` job：setup-helm v3.16.4 + PyYAML + kubeconform 0.6.7 → `k8s_drill.sh render` → 上传 rendered/report；scripts lint 仍 `bash -n` | 见 CI |
+| 文档 | `docs/DEPLOY_K8S.md`（组件/probes/HPA/PDB/Job 语义/本地与生产/演练/限制/外部依赖）、`deploy/helm/.../README.md`、`docs/DEPLOY_DRILL_REPORT.md`、OPERATIONS §2.12、README/MILESTONES/README_MAP | 文档 |
+| 集群实机演练 | **未在本环境执行**（无 K8s 集群/无 kind；仅 kubectl client）→ 外部依赖：在 kind/k3d/minikube 或目标集群按 `scripts/k8s_drill.sh deploy/status/smoke/rollback/uninstall` 执行 | 报告明确标注；脚本已提供 |
+
+## 221. 已知限制（P65.0）
+
+见 `docs/DEPLOY_K8S.md` §8：集群实机部署/HPA 扩容/PDB 排空/Ingress-TLS/helm test 未在本机执行（外部集群依赖）；有状态与观测组件单副本无 HA；
+多副本 API 无共享事件总线/媒体本地存储（HPA 适用 REST+S3 导出场景，严格实时跨副本用单副本或后续共享总线）；默认演示口令仅本地、生产用 existingSecret；
+values-prod 的镜像/域名/alertmanager webhookToken 需替换；MinIO 默认 latest；无 NetworkPolicy/PSA/mTLS/镜像签名/反亲和/ResourceQuota；未含推理服务 Deployment（用 INFERENCE_PROVIDER_URL）；
+迁移 Job 为 post-install/upgrade 且回滚不回退 schema；kubeconform schema 依赖外部镜像、helm test 需拉取 busybox。

@@ -250,6 +250,17 @@ python3 services/inference/infer_service.py --api http://127.0.0.1:8080 \
   `docs/security/SECURITY_FINDINGS_P64.md`（Go 标准库 6 项待升级工具链；pnpm audit 版本映射误报）、`docs/security/MLPS_SELF_ASSESSMENT.md`（等保三级自评，非测评结论）。
 - 合规总览：`GET /api/compliance/overview`（admin）；侧栏「合规」页集中配置与执行。
 
+### 2.12 Kubernetes / Helm 部署（P65）
+
+- Chart：`deploy/helm/digital-twin-platform`（`values.yaml` 全栈默认；`values-local.yaml` 单节点单副本+PVC；`values-prod.yaml` 生产示例：3 副本起/HPA 3–10/PDB minAvailable=2/Ingress+TLS/existingSecret）。组件：api（HPA+PDB+探针+迁移环境）、web/nginx（ConfigMap 反代）、PostgreSQL StatefulSet、MinIO、Prometheus、Alertmanager（webhook→`/api/alerts/alertmanager`，Bearer token 一致）、Grafana（datasource+dashboard）、Ingress、迁移 Job、helm test。
+- 校验（无需集群）：`bash scripts/k8s_drill.sh render` 或 `make k8s-render`（helm lint + 4 场景 template（default 28 / local 29 / prod 31 / external 10 资源）+ kubeconform strict 1.30 + 结构检查 + compose config）；需 helm 3.16+，kubeconform/PyYAML 可选（CI 安装）。报告 `docs/DEPLOY_DRILL_REPORT.md`。
+- 集群部署：先构建并推送/加载镜像（本地 tag `local`），`make k8s-deploy K8S_VALUES=deploy/helm/.../values-local.yaml`（= `helm upgrade --install dtp ... -f values-local.yaml -n dtp --create-namespace --wait`）；`make k8s-status`；`RUN_SMOKE=1 make k8s-smoke`（端口转发 18080/18081 + health + admin 登录 + smoke）；`make k8s-rollback [REVISION=n]`；`make k8s-down`（PVC 保留）。
+- 访问：`kubectl -n dtp port-forward svc/dtp-web 8081:80`（本地演示 admin/Admin@123456）；Grafana/Prometheus/Alertmanager 端口转发见 `helm install` 的 NOTES 或 `docs/DEPLOY_K8S.md`。
+- 迁移：`api migrate` 子命令（`cmd/server/main.go`）；chart Job `<fullname>-migrate-<rev>` 为 helm hook `post-install,post-upgrade`（`args: ["migrate"]`，envFrom api config+secret，OnFailure，backoffLimit 6）；API 启动也会在 advisory lock 下自动迁移（幂等兜底）。回滚不回退 schema（前向兼容），破坏性迁移用备份恢复。
+- 生产注意：务必 `secrets.existingSecret`（keys：JWT_SECRET/INGEST_TOKEN/ALERT_WEBHOOK_TOKEN/DATABASE_URL/POSTGRES_PASSWORD/MINIO_ROOT_PASSWORD/GRAFANA_ADMIN_PASSWORD/S3_SECRET_KEY）；`observability.alertmanager.webhookToken` 必须=Sekret 的 ALERT_WEBHOOK_TOKEN；外部 DB/S3：`postgres.enabled=false`+`externalDatabase.*`、`minio.enabled=false`+`exports.s3.*`；替换 values-prod 的镜像/域名/TLS/storageClass。
+- 限制：有状态/观测组件单副本无 HA；多副本 API 无共享事件总线与本地媒体（HPA 适合 REST+S3 导出；严格实时跨副本用单副本/`values-local.yaml`），未含推理服务 Deployment（用 `api.env.INFERENCE_PROVIDER_URL`）；未含 NetworkPolicy/PSA/mTLS/反亲和；本机无集群 → 实机 deploy/smoke/rollback 需在目标集群执行。
+- compose 仍用于本地开发（修复重复 minio/minio-data 键后 `docker compose config` 通过）；K8s 部署用 chart。
+
 ### 2.1 多副本产物存储（P44）
 
 默认导出产物写在本地 `EXPORT_DIR`。多副本部署有两种共享方式：

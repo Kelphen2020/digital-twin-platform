@@ -1,0 +1,17 @@
+apiVersion: v2
+name: digital-twin-platform
+description: Digital Twin Security Platform (P65.0) — API, web/nginx, PostgreSQL/PostGIS, MinIO, Prometheus, Alertmanager and Grafana on Kubernetes.
+type: application
+version: 0.65.0
+appVersion: "P65.0"
+kubeVersion: ">=1.25.0-0"
+keywords:
+  - digital-twin
+  - security
+  - video-surveillance
+  - kubernetes
+home: https://github.com/Kelphen2020/digital-twin-platform
+sources:
+  - https://github.com/Kelphen2020/digital-twin-platform
+maintainers:
+  - name: digital-twin-platform

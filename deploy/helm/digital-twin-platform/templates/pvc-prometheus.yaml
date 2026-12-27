@@ -1,0 +1,17 @@
+{{- if and .Values.observability.prometheus.enabled .Values.observability.prometheus.persistence.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "dtp.fullname" . }}-prometheus-data
+  labels:
+    {{- include "dtp.labels" (dict "root" . "component" "prometheus") | nindent 4 }}
+spec:
+  accessModes:
+    - ReadWriteOnce
+  {{- if .Values.observability.prometheus.persistence.storageClass }}
+  storageClassName: {{ .Values.observability.prometheus.persistence.storageClass | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.observability.prometheus.persistence.size }}
+{{- end }}

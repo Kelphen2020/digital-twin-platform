@@ -1,0 +1,17 @@
+{{- if and .Values.observability.alertmanager.enabled .Values.observability.alertmanager.persistence.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "dtp.fullname" . }}-alertmanager-data
+  labels:
+    {{- include "dtp.labels" (dict "root" . "component" "alertmanager") | nindent 4 }}
+spec:
+  accessModes:
+    - ReadWriteOnce
+  {{- if .Values.observability.alertmanager.persistence.storageClass }}
+  storageClassName: {{ .Values.observability.alertmanager.persistence.storageClass | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.observability.alertmanager.persistence.size }}
+{{- end }}

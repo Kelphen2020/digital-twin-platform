@@ -9,11 +9,14 @@ API_DIR := services/api
 WEB_DIR := apps/web
 COMPOSE := docker compose -f deploy/docker-compose.yml
 API_URL ?= http://127.0.0.1:8080
+K8S_RELEASE ?= dtp
+K8S_NAMESPACE ?= dtp
+K8S_VALUES ?= deploy/helm/digital-twin-platform/values-local.yaml
 QPS ?= 100
 DURATION ?= 5
 ARGS ?=
 
-.PHONY: help s3-up dev-guard dev-guard-status dev-guard-stop dev-api build-api test-api vet-api dev-web install-web build-web hls model db-up db-down up down obs-up sim sim-status smoke load test fmt status stop
+.PHONY: help s3-up dev-guard dev-guard-status dev-guard-stop dev-api build-api test-api vet-api dev-web install-web build-web hls model db-up db-down up down obs-up sim sim-status smoke load test fmt status stop k8s-render k8s-deploy k8s-status k8s-smoke k8s-rollback k8s-down
 
 help:
 	@echo "P0 targets:"
@@ -32,6 +35,12 @@ help:
 	@echo "  make smoke        end-to-end smoke test against $(API_URL)"
 	@echo "  make load         load test (QPS=$(QPS) DURATION=$(DURATION))"
 	@echo "  make test         backend tests + web build"
+	@echo "  make k8s-render   helm lint + template + kubeconform + structure checks (no cluster needed)"
+	@echo "  make k8s-deploy   helm upgrade --install on the current kubeconfig (K8S_VALUES=values-local.yaml)"
+	@echo "  make k8s-status   helm release + pods/services/HPA/PDB/jobs"
+	@echo "  make k8s-smoke    port-forward web/api and curl health (+ RUN_SMOKE=1 for scripts/smoke.sh)"
+	@echo "  make k8s-rollback helm rollback (REVISION=n optional)"
+	@echo "  make k8s-down     helm uninstall (PVCs are retained)"
 
 dev-guard:
 	./scripts/dev-guard.sh start
@@ -75,6 +84,25 @@ db-up:
 db-obs-up:
 	$(COMPOSE) --profile obs up -d prometheus grafana
 
+# ---- P65: Kubernetes / Helm chart (deploy/helm/digital-twin-platform) ----
+k8s-render:
+	bash scripts/k8s_drill.sh render
+
+k8s-deploy:
+	RELEASE_NAME=$(K8S_RELEASE) NAMESPACE=$(K8S_NAMESPACE) bash scripts/k8s_drill.sh deploy --values $(K8S_VALUES)
+
+k8s-status:
+	RELEASE_NAME=$(K8S_RELEASE) NAMESPACE=$(K8S_NAMESPACE) bash scripts/k8s_drill.sh status
+
+k8s-smoke:
+	RELEASE_NAME=$(K8S_RELEASE) NAMESPACE=$(K8S_NAMESPACE) bash scripts/k8s_drill.sh smoke
+
+k8s-rollback:
+	RELEASE_NAME=$(K8S_RELEASE) NAMESPACE=$(K8S_NAMESPACE) bash scripts/k8s_drill.sh rollback
+
+k8s-down:
+	RELEASE_NAME=$(K8S_RELEASE) NAMESPACE=$(K8S_NAMESPACE) bash scripts/k8s_drill.sh uninstall
+
 down:
 	$(COMPOSE) down
 
@@ -86,6 +114,25 @@ s3-up:
 
 obs-up:
 	$(COMPOSE) --profile obs up -d prometheus grafana
+
+# ---- P65: Kubernetes / Helm chart (deploy/helm/digital-twin-platform) ----
+k8s-render:
+	bash scripts/k8s_drill.sh render
+
+k8s-deploy:
+	RELEASE_NAME=$(K8S_RELEASE) NAMESPACE=$(K8S_NAMESPACE) bash scripts/k8s_drill.sh deploy --values $(K8S_VALUES)
+
+k8s-status:
+	RELEASE_NAME=$(K8S_RELEASE) NAMESPACE=$(K8S_NAMESPACE) bash scripts/k8s_drill.sh status
+
+k8s-smoke:
+	RELEASE_NAME=$(K8S_RELEASE) NAMESPACE=$(K8S_NAMESPACE) bash scripts/k8s_drill.sh smoke
+
+k8s-rollback:
+	RELEASE_NAME=$(K8S_RELEASE) NAMESPACE=$(K8S_NAMESPACE) bash scripts/k8s_drill.sh rollback
+
+k8s-down:
+	RELEASE_NAME=$(K8S_RELEASE) NAMESPACE=$(K8S_NAMESPACE) bash scripts/k8s_drill.sh uninstall
 
 sim:
 	python3 services/simulator/simulator.py --api-base $(API_URL) $(ARGS)

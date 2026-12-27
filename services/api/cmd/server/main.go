@@ -34,10 +34,39 @@ import (
 )
 
 func main() {
+	// P65: explicit migration entrypoint for the Kubernetes migration Job
+	// (the API server also auto-migrates under an advisory lock at startup).
+	if len(os.Args) > 1 && os.Args[1] == "migrate" {
+		if err := runMigrate(); err != nil {
+			log.Printf("api migrate: %v", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(); err != nil {
 		log.Printf("api: %v", err)
 		os.Exit(1)
 	}
+}
+
+// runMigrate opens the configured store (which applies pending PostgreSQL
+// migrations under an advisory lock) and exits. With the in-memory store there
+// is nothing to migrate.
+func runMigrate() error {
+	cfg := config.Load()
+	if cfg.DatabaseURL == "" {
+		log.Printf("api migrate: DATABASE_URL is empty; in-memory store needs no migrations")
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	_, closeStore, err := openStore(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer closeStore()
+	log.Printf("api migrate: PostgreSQL migrations applied")
+	return nil
 }
 
 func run() error {

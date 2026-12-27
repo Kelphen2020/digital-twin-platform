@@ -80,20 +80,6 @@ services:
     ports:
       - "6379:6379"
 
-  minio:
-    image: minio/minio:latest
-    container_name: dtp-minio
-    profiles: ["full"]
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: twin
-      MINIO_ROOT_PASSWORD: twin-secret
-    ports:
-      - "9000:9000"
-      - "9001:9001"
-    volumes:
-      - minio-data:/data
-
   # Kafka-compatible bus for the P1 event pipeline (P0 uses in-process fan-out).
   redpanda:
     image: redpandadata/redpanda:latest
@@ -111,16 +97,18 @@ services:
       - "9092:9092"
 
   # ---- S3-compatible artifact store (make s3-up) ------------------------
+  # (P65: merged the duplicate P0 "full" minio definition into this single service.)
   minio:
     image: ${MINIO_IMAGE:-minio/minio:latest}
     container_name: dtp-minio
     profiles: ["s3", "full"]
-    command: server /data
+    command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-dtpaccess}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-dtpsecret123}
     ports:
       - "${MINIO_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
     volumes:
       - minio-data:/data
 
@@ -166,6 +154,5 @@ services:
 
 volumes:
   postgres-data:
-  minio-data:
   minio-data:
   api-data:

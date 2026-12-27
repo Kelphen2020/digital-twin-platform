@@ -1,0 +1,39 @@
+# P65.0 — single-node / kind / k3d / minikube values (no external LB, no HPA).
+# Usage:
+#   docker build -t digital-twin-platform/api:local services/api
+#   docker build -t digital-twin-platform/web:local -f deploy/Dockerfile.web .
+#   helm upgrade --install dtp deploy/helm/digital-twin-platform \
+#     -n dtp --create-namespace -f deploy/helm/digital-twin-platform/values-local.yaml
+#   kubectl -n dtp port-forward svc/dtp-digital-twin-platform-web 8081:80
+fullnameOverride: dtp
+api:
+  image: { repository: digital-twin-platform/api, tag: local, pullPolicy: IfNotPresent }
+  replicaCount: 1
+  hpa: { enabled: false }
+  pdb: { enabled: false }
+  persistence: { enabled: true, size: 5Gi }
+  resources:
+    requests: { cpu: 100m, memory: 192Mi }
+    limits: { cpu: 500m, memory: 512Mi }
+web:
+  image: { repository: digital-twin-platform/web, tag: local, pullPolicy: IfNotPresent }
+  replicaCount: 1
+  pdb: { enabled: false }
+postgres:
+  persistence: { enabled: true, size: 5Gi }
+minio:
+  persistence: { enabled: true, size: 5Gi }
+observability:
+  prometheus:
+    persistence: { enabled: true, size: 2Gi }
+  alertmanager:
+    persistence: { enabled: true, size: 512Mi }
+  grafana:
+    persistence: { enabled: true, size: 1Gi }
+secrets:
+  jwtSecret: "local-dev-jwt-secret-change-me"
+  ingestToken: ""
+  alertWebhookToken: "local-dev-alert-token"
+  postgresPassword: "twin"
+  minioPassword: "twin-secret"
+  grafanaAdminPassword: "admin"

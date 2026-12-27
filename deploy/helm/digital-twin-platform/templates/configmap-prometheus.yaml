@@ -1,0 +1,31 @@
+{{- if .Values.observability.prometheus.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "dtp.fullname" . }}-prometheus-config
+  labels:
+    {{- include "dtp.labels" (dict "root" . "component" "prometheus") | nindent 4 }}
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: {{ .Values.observability.prometheus.scrapeInterval }}
+      evaluation_interval: {{ .Values.observability.prometheus.evaluationInterval }}
+
+    rule_files:
+      - /etc/prometheus/alerts.yml
+    {{- if .Values.observability.alertmanager.enabled }}
+
+    alerting:
+      alertmanagers:
+        - static_configs:
+            - targets: ["{{ include "dtp.fullname" . }}-alertmanager:{{ .Values.observability.alertmanager.port }}"]
+    {{- end }}
+
+    scrape_configs:
+      - job_name: digital-twin-api
+        metrics_path: /metrics
+        static_configs:
+          - targets: ["{{ include "dtp.fullname" . }}-api:{{ .Values.api.service.port }}"]
+  alerts.yml: |
+{{ .Files.Get "files/alerts.yml" | indent 4 }}
+{{- end }}

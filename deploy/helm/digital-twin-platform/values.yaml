@@ -1,0 +1,310 @@
+# P65.0 — default values for digital-twin-platform.
+# The defaults render the full stack (API, web/nginx, PostgreSQL/PostGIS, MinIO,
+# Prometheus, Alertmanager, Grafana) with HPA + PDB for the API and a migration Job.
+# For a single-node local cluster use values-local.yaml; for production start
+# from values-prod.yaml and override secrets / hosts / storage classes.
+
+nameOverride: ""
+fullnameOverride: ""
+
+imagePullSecrets: []
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+  automountServiceAccountToken: false
+
+podAnnotations: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+# Secret values. For production use secrets.existingSecret (a Secret you manage)
+# — it must contain: JWT_SECRET, INGEST_TOKEN, ALERT_WEBHOOK_TOKEN,
+# DATABASE_URL, POSTGRES_PASSWORD, MINIO_ROOT_PASSWORD, GRAFANA_ADMIN_PASSWORD, S3_SECRET_KEY.
+secrets:
+  existingSecret: ""
+  jwtSecret: "change-me-P65-jwt-secret-32chars-minimum"
+  ingestToken: ""
+  alertWebhookToken: "change-me-P65-alert-webhook-token"
+  postgresPassword: "twin"
+  minioPassword: "twin-secret-change-me"
+  grafanaAdminPassword: "admin-change-me"
+  s3SecretKey: ""
+
+api:
+  image:
+    repository: digital-twin-platform/api
+    tag: "P65.0"
+    pullPolicy: IfNotPresent
+  # When api.hpa.enabled=true the Deployment omits spec.replicas and HPA manages
+  # 2–6 replicas; replicaCount is used when HPA is disabled.
+  replicaCount: 2
+  port: 8080
+  service:
+    type: ClusterIP
+    port: 8080
+    annotations: {}
+  env:
+    AUTH_MODE: "on"
+    VERSION: "P65.0"
+    BUS_DRIVER: "jsonl"
+    LOG_FORMAT: "json"
+    LOG_LEVEL: "info"
+    LOG_MAX_MB: "20"
+    LOG_MAX_BACKUPS: "5"
+    LOG_CONSOLE: "true"
+    AUDIT_RETENTION_DAYS: "180"
+    AUDIT_RETENTION_INTERVAL_SECONDS: "21600"
+    INFERENCE_PROVIDER_URL: ""
+  extraEnv: []
+  resources:
+    requests:
+      cpu: 200m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  probes:
+    liveness:
+      initialDelaySeconds: 10
+      periodSeconds: 15
+      timeoutSeconds: 3
+      failureThreshold: 6
+    readiness:
+      initialDelaySeconds: 5
+      periodSeconds: 10
+      timeoutSeconds: 3
+      failureThreshold: 6
+    startup:
+      periodSeconds: 2
+      failureThreshold: 60
+      timeoutSeconds: 2
+  # Local /app/data volume. Leave disabled for stateless multi-replica setups
+  # (exports go to MinIO; bus/jsonl & recordings stay per-pod); enable for a
+  # single-replica local cluster that wants durable local media/logs.
+  persistence:
+    enabled: false
+    size: 5Gi
+    storageClass: ""
+    accessModes:
+      - ReadWriteOnce
+  hpa:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+    targetMemoryUtilizationPercentage: ""
+    behavior: {}
+  pdb:
+    enabled: true
+    minAvailable: 1
+  terminationGracePeriodSeconds: 30
+  podSecurityContext:
+    fsGroup: 10001
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+web:
+  image:
+    repository: digital-twin-platform/web
+    tag: "P65.0"
+    pullPolicy: IfNotPresent
+  replicaCount: 2
+  port: 80
+  service:
+    type: ClusterIP
+    port: 80
+    annotations: {}
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  probes:
+    readiness:
+      initialDelaySeconds: 3
+      periodSeconds: 10
+      timeoutSeconds: 2
+      failureThreshold: 6
+    liveness:
+      initialDelaySeconds: 10
+      periodSeconds: 20
+      timeoutSeconds: 2
+      failureThreshold: 3
+  pdb:
+    enabled: true
+    minAvailable: 1
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+postgres:
+  enabled: true
+  image:
+    repository: postgis/postgis
+    tag: "16-3.4"
+    pullPolicy: IfNotPresent
+  user: twin
+  database: twin
+  port: 5432
+  persistence:
+    enabled: true
+    size: 10Gi
+    storageClass: ""
+    accessModes:
+      - ReadWriteOnce
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# Use an external PostgreSQL instead of the bundled StatefulSet.
+externalDatabase:
+  enabled: false
+  host: ""
+  port: 5432
+  database: twin
+  username: twin
+  sslmode: disable
+
+minio:
+  enabled: true
+  image:
+    repository: minio/minio
+    tag: "latest"
+    pullPolicy: IfNotPresent
+  user: twin
+  port: 9000
+  consolePort: 9001
+  bucket: dtp-exports
+  persistence:
+    enabled: true
+    size: 10Gi
+    storageClass: ""
+    accessModes:
+      - ReadWriteOnce
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# External S3-compatible export storage (used when minio.enabled=false).
+exports:
+  s3:
+    endpoint: ""
+    bucket: dtp-exports
+    accessKey: ""
+    region: ""
+    prefix: tenant-exports
+
+observability:
+  prometheus:
+    enabled: true
+    image:
+      repository: prom/prometheus
+      tag: "v2.54.1"
+      pullPolicy: IfNotPresent
+    port: 9090
+    scrapeInterval: 15s
+    evaluationInterval: 15s
+    retention: 7d
+    persistence:
+      enabled: false
+      size: 5Gi
+      storageClass: ""
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+  alertmanager:
+    enabled: true
+    image:
+      repository: prom/alertmanager
+      tag: "v0.27.0"
+      pullPolicy: IfNotPresent
+    port: 9093
+    # Token Alertmanager sends as Authorization: Bearer. Must equal the API's
+    # ALERT_WEBHOOK_TOKEN. Defaults to secrets.alertWebhookToken; when using
+    # secrets.existingSecret set this explicitly to the same value.
+    webhookToken: ""
+    groupWait: 10s
+    groupInterval: 1m
+    repeatInterval: 4h
+    persistence:
+      enabled: false
+      size: 1Gi
+      storageClass: ""
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 200m
+        memory: 256Mi
+  grafana:
+    enabled: true
+    image:
+      repository: grafana/grafana
+      tag: "11.2.0"
+      pullPolicy: IfNotPresent
+    port: 3000
+    adminUser: admin
+    persistence:
+      enabled: false
+      size: 2Gi
+      storageClass: ""
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+
+# Pre/post-install migration Job (api image, `migrate` subcommand). The API also
+# auto-migrates under an advisory lock on startup, so the Job is an explicit,
+# auditable migration step that retries until PostgreSQL is reachable.
+migrations:
+  enabled: true
+  hook: post-install,post-upgrade
+  backoffLimit: 6
+  activeDeadlineSeconds: 600
+  ttlSecondsAfterFinished: 600
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: dtp.local
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []

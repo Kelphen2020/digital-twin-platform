@@ -1,0 +1,40 @@
+{{- if .Values.observability.grafana.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "dtp.fullname" . }}-grafana-provisioning
+  labels:
+    {{- include "dtp.labels" (dict "root" . "component" "grafana") | nindent 4 }}
+data:
+  datasources.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        type: prometheus
+        access: proxy
+        url: http://{{ include "dtp.fullname" . }}-prometheus:{{ .Values.observability.prometheus.port }}
+        isDefault: true
+        editable: false
+  dashboards.yaml: |
+    apiVersion: 1
+    providers:
+      - name: digital-twin-platform
+        orgId: 1
+        folder: Digital Twin
+        type: file
+        disableDeletion: false
+        updateIntervalSeconds: 30
+        allowUiUpdates: false
+        options:
+          path: /var/lib/grafana/dashboards
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "dtp.fullname" . }}-grafana-dashboard
+  labels:
+    {{- include "dtp.labels" (dict "root" . "component" "grafana") | nindent 4 }}
+data:
+  dtp-overview.json: |
+{{ .Files.Get "files/grafana-dashboard.json" | indent 4 }}
+{{- end }}
