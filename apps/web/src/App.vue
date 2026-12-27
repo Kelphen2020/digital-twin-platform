@@ -17,6 +17,7 @@ import SettingsPanel from './components/SettingsPanel.vue'
 import GovernancePanel from './components/GovernancePanel.vue'
 import IntegrationPanel from './components/IntegrationPanel.vue'
 import PlaybooksPanel from './components/PlaybooksPanel.vue'
+import SearchPanel from './components/SearchPanel.vue'
 import StatsPanel from './components/StatsPanel.vue'
 import VideoWallPanel from './components/VideoWallPanel.vue'
 import ToastHost from './components/ToastHost.vue'
@@ -192,6 +193,15 @@ watch(isAuthenticated, (authenticated) => {
           </button>
           <button
             class="sidebar-tab"
+            :class="{ active: state.sidebarTab === 'search' }"
+            role="tab"
+            :aria-selected="state.sidebarTab === 'search'"
+            @click="setSidebarTab('search')"
+          >
+            检索
+          </button>
+          <button
+            class="sidebar-tab"
             :class="{ active: state.sidebarTab === 'governance' }"
             role="tab"
             :aria-selected="state.sidebarTab === 'governance'"
@@ -293,6 +303,7 @@ watch(isAuthenticated, (authenticated) => {
         <VideoWallPanel v-else-if="state.sidebarTab === 'wall'" />
         <IntegrationPanel v-else-if="state.sidebarTab === 'integrations'" />
         <GovernancePanel v-else-if="state.sidebarTab === 'governance'" />
+        <SearchPanel v-else-if="state.sidebarTab === 'search'" />
         <PlaybooksPanel v-else-if="state.sidebarTab === 'playbooks'" />
         <OverviewPanel v-else-if="state.sidebarTab === 'overview' && isAdmin" />
         <OrdersPanel v-else-if="state.sidebarTab === 'orders'" />

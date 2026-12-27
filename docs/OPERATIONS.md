@@ -170,6 +170,19 @@ python3 services/inference/infer_service.py --api http://127.0.0.1:8080 \
 - 排障：看「最近运行」节点 error；Webhook 失败会按 `retries` 重试并写入 error；`replay` 输出 0 segment
   说明该时段没有录像（需先开启相机录像，见 P55）；工单节点复用该事件已有未关闭工单。
 
+### 2.7 目标检索（P60）
+
+- 侧栏「检索」：关键词/类型/等级/状态/区域/相机/时间/置信度/动态属性（`attr.key=value`）；分面 chip 可点击；
+  结果卡片含属性 chips 与快照缩略图；「查看详情」跳到事件详情。
+- 以图搜图：上传查询图片，或选择最近事件快照 → 相似事件（总分 = 0.5 哈希相似 + 0.5 颜色相似）。
+  事件需先有快照：事件详情 → 事件快照 → 上传/替换（PNG/JPEG/GIF ≤3MB）。仅管理员/值班员可上传。
+- 事件详情提供「同行轨迹分析」（±30s 同相机，依据 `track_id` 与世界坐标）。轨迹摘要 API：
+  `GET /api/tracks/summary?camera_id=&from=&to=&class=&track_id=`。
+- 接口：`GET /api/search/events`、`POST /api/search/similar-events`、`POST/GET /api/events/{id}/snapshot`、
+  `GET /api/events/{id}/companions`、`GET /api/tracks/summary`。
+- 说明：属性 `color` 由推理服务按 bbox 均值 RGB 启发式自动附带（外部检测可上报更多属性）；`q` 为子串匹配；
+  颜色/车型/车牌等真实识别模型属外部依赖，当前按接口适配层交付。
+
 ### 2.1 多副本产物存储（P44）
 
 默认导出产物写在本地 `EXPORT_DIR`。多副本部署有两种共享方式：

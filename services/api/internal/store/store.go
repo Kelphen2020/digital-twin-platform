@@ -11,7 +11,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -133,6 +135,11 @@ type Store interface {
 	AddRecordingSegment(ctx context.Context, segment model.RecordingSegment) (bool, error)
 	DeleteRecordingSegment(ctx context.Context, id string) (bool, error)
 	DeleteRecordingSegmentsBefore(ctx context.Context, before time.Time) ([]model.RecordingSegment, error)
+	// P60.0 search: structured event search, snapshots, descriptors.
+	SearchEvents(ctx context.Context, filter EventSearchFilter) ([]model.Event, int, error)
+	UpsertEventSnapshot(ctx context.Context, snapshot model.EventSnapshot) error
+	GetEventSnapshot(ctx context.Context, eventID string) (model.EventSnapshot, bool, error)
+	ListEventSnapshots(ctx context.Context) ([]model.EventSnapshot, error)
 	// Alarm linkage playbooks (P59.0).
 	ListPlaybooks(ctx context.Context) ([]model.Playbook, error)
 	GetPlaybook(ctx context.Context, id string) (model.Playbook, bool, error)
@@ -190,6 +197,7 @@ type memoryState struct {
 	feedback      []model.EventFeedback
 	playbooks     map[string]model.Playbook
 	playbookRuns  []model.PlaybookRun
+	snapshots     map[string]model.EventSnapshot
 }
 
 // Memory is the in-memory Store used without a database.
@@ -246,6 +254,7 @@ func newMemoryState() *memoryState {
 		onvifDevices:  make(map[string]model.OnvifDevice),
 		gbDevices:     make(map[string]model.GB28181Device),
 		playbooks:     make(map[string]model.Playbook),
+		snapshots:     make(map[string]model.EventSnapshot),
 	}
 }
 
@@ -816,6 +825,18 @@ func (m *Memory) ListTrackPoints(ctx context.Context, filter model.TrackFilter) 
 			continue
 		}
 		if len(filter.CameraIDs) > 0 && !containsString(filter.CameraIDs, point.CameraID) {
+			continue
+		}
+		if filter.TrackID != "" && point.TrackID != filter.TrackID {
+			continue
+		}
+		if filter.Class != "" && point.Class != filter.Class {
+			continue
+		}
+		if filter.From != nil && point.TS.Before(*filter.From) {
+			continue
+		}
+		if filter.To != nil && point.TS.After(*filter.To) {
 			continue
 		}
 		out = append(out, point)
@@ -2335,4 +2356,203 @@ func (m *Memory) ListPlaybookRuns(ctx context.Context, filter PlaybookRunFilter)
 		out = out[:filter.Limit]
 	}
 	return out, nil
+}
+
+// ---- P60.0: structured search, snapshots, track helpers ---------------------
+
+// EventSearchFilter drives SearchEvents. Slice/map/pointer fields are optional.
+type EventSearchFilter struct {
+	Type          string
+	Severity      string
+	Status        string
+	CameraID      string
+	CameraIDs     []string
+	From          *time.Time
+	To            *time.Time
+	MinConfidence *float64
+	MaxConfidence *float64
+	Query         string
+	Attrs         map[string]string
+	Sort          string
+	Limit         int
+	Offset        int
+}
+
+func (m *Memory) searchEventMatches(event model.Event, filter EventSearchFilter) bool {
+	if filter.Type != "" && event.Type != filter.Type {
+		return false
+	}
+	if filter.Severity != "" && event.Severity != filter.Severity {
+		return false
+	}
+	if filter.Status != "" && event.Status != filter.Status {
+		return false
+	}
+	if filter.CameraID != "" && event.CameraID != filter.CameraID {
+		return false
+	}
+	if len(filter.CameraIDs) > 0 && !containsString(filter.CameraIDs, event.CameraID) {
+		return false
+	}
+	if filter.From != nil && event.OccurredAt.Before(*filter.From) {
+		return false
+	}
+	if filter.To != nil && event.OccurredAt.After(*filter.To) {
+		return false
+	}
+	if filter.MinConfidence != nil && event.Confidence < *filter.MinConfidence {
+		return false
+	}
+	if filter.MaxConfidence != nil && event.Confidence > *filter.MaxConfidence {
+		return false
+	}
+	for key, want := range filter.Attrs {
+		got, ok := event.Attributes[key]
+		if !ok {
+			return false
+		}
+		if !strings.EqualFold(fmt.Sprint(got), want) {
+			return false
+		}
+	}
+	if query := strings.ToLower(strings.TrimSpace(filter.Query)); query != "" {
+		haystack := strings.ToLower(strings.Join([]string{
+			event.ID, event.CameraCode, event.CameraName, event.Type, event.Severity, event.Status,
+			jsonString(event.Payload), jsonString(event.Attributes),
+		}, " "))
+		if !strings.Contains(haystack, query) {
+			return false
+		}
+	}
+	return true
+}
+
+// SearchEvents returns matching events (sorted, paginated) and the total count.
+func (m *Memory) SearchEvents(ctx context.Context, filter EventSearchFilter) ([]model.Event, int, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return []model.Event{}, 0, nil
+	}
+	tenant := tenantOf(ctx)
+	matched := make([]model.Event, 0, 32)
+	for _, event := range state.events {
+		if event.TenantID != tenant {
+			continue
+		}
+		if m.searchEventMatches(event, filter) {
+			matched = append(matched, event)
+		}
+	}
+	sort.SliceStable(matched, func(i, j int) bool {
+		switch filter.Sort {
+		case "occurred_asc":
+			if matched[i].OccurredAt.Equal(matched[j].OccurredAt) {
+				return matched[i].ID < matched[j].ID
+			}
+			return matched[i].OccurredAt.Before(matched[j].OccurredAt)
+		case "confidence_desc":
+			if matched[i].Confidence == matched[j].Confidence {
+				return matched[i].OccurredAt.After(matched[j].OccurredAt)
+			}
+			return matched[i].Confidence > matched[j].Confidence
+		default: // occurred_desc
+			if matched[i].OccurredAt.Equal(matched[j].OccurredAt) {
+				return matched[i].ID > matched[j].ID
+			}
+			return matched[i].OccurredAt.After(matched[j].OccurredAt)
+		}
+	})
+	total := len(matched)
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > total {
+		return []model.Event{}, total, nil
+	}
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 5000
+	}
+	if limit > 5000 {
+		limit = 5000
+	}
+	end := offset + limit
+	if end > total {
+		end = total
+	}
+	return append([]model.Event(nil), matched[offset:end]...), total, nil
+}
+
+// UpsertEventSnapshot stores or replaces an event's snapshot + descriptors.
+func (m *Memory) UpsertEventSnapshot(ctx context.Context, snapshot model.EventSnapshot) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, true)
+	now := time.Now().UTC()
+	snapshot.TenantID = tenantOf(ctx)
+	if existing, ok := state.snapshots[snapshot.EventID]; ok && existing.TenantID == snapshot.TenantID {
+		snapshot.CreatedAt = existing.CreatedAt
+	} else if snapshot.CreatedAt.IsZero() {
+		snapshot.CreatedAt = now
+	}
+	if snapshot.UpdatedAt.IsZero() {
+		snapshot.UpdatedAt = now
+	}
+	state.snapshots[snapshot.EventID] = snapshot
+	return nil
+}
+
+// GetEventSnapshot returns one snapshot including its image bytes.
+func (m *Memory) GetEventSnapshot(ctx context.Context, eventID string) (model.EventSnapshot, bool, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return model.EventSnapshot{}, false, nil
+	}
+	snap, ok := state.snapshots[eventID]
+	if !ok || snap.TenantID != tenantOf(ctx) {
+		return model.EventSnapshot{}, false, nil
+	}
+	return snap, true, nil
+}
+
+// ListEventSnapshots returns descriptor metadata (no image bytes), newest first.
+func (m *Memory) ListEventSnapshots(ctx context.Context) ([]model.EventSnapshot, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return []model.EventSnapshot{}, nil
+	}
+	tenant := tenantOf(ctx)
+	out := make([]model.EventSnapshot, 0, len(state.snapshots))
+	for _, snap := range state.snapshots {
+		if snap.TenantID != tenant {
+			continue
+		}
+		snap.Image = nil
+		out = append(out, snap)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].CreatedAt.Equal(out[j].CreatedAt) {
+			return out[i].EventID > out[j].EventID
+		}
+		return out[i].CreatedAt.After(out[j].CreatedAt)
+	})
+	return out, nil
+}
+
+func jsonString(value any) string {
+	if value == nil {
+		return ""
+	}
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return ""
+	}
+	return string(encoded)
 }

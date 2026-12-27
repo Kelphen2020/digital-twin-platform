@@ -644,6 +644,121 @@ export async function applyRulesAdvice(
   })
 }
 
+// ---------------- P60：目标检索 / 快照 / 轨迹 ----------------
+
+export interface EventSearchParams {
+  q?: string
+  type?: string
+  severity?: string
+  status?: string
+  cameraId?: string
+  areaId?: string
+  from?: string
+  to?: string
+  minConfidence?: number
+  maxConfidence?: number
+  attrs?: { key: string; value: string }[]
+  sort?: string
+  limit?: number
+  offset?: number
+}
+
+export async function searchEvents(params: EventSearchParams): Promise<import('./types').EventSearchResponse> {
+  const query = new URLSearchParams()
+  const put = (key: string, value: string | number | undefined): void => {
+    if (value !== undefined && value !== '') query.set(key, String(value))
+  }
+  put('q', params.q)
+  put('type', params.type)
+  put('severity', params.severity)
+  put('status', params.status)
+  put('camera_id', params.cameraId)
+  put('area_id', params.areaId)
+  put('from', params.from)
+  put('to', params.to)
+  put('min_confidence', params.minConfidence)
+  put('max_confidence', params.maxConfidence)
+  put('sort', params.sort)
+  put('limit', params.limit)
+  put('offset', params.offset)
+  for (const attr of params.attrs ?? []) {
+    if (attr.key.trim() && attr.value.trim()) query.set(`attr.${attr.key.trim()}`, attr.value.trim())
+  }
+  const suffix = query.toString()
+  return requestJson(`/api/search/events${suffix ? `?${suffix}` : ''}`)
+}
+
+export async function uploadEventSnapshot(
+  eventId: string,
+  imageBase64: string,
+): Promise<{ snapshot: import('./types').EventSnapshotMeta; url: string; has_snapshot: boolean }> {
+  return requestJson(`/api/events/${encodeURIComponent(eventId)}/snapshot`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ image_base64: imageBase64 }),
+  })
+}
+
+/** 以 blob 方式取事件快照（带 Bearer，用于 <img> 展示）。 */
+export async function fetchEventSnapshotBlob(eventId: string): Promise<Blob> {
+  const response = await fetchWithAuth(`/api/events/${encodeURIComponent(eventId)}/snapshot`)
+  if (!response.ok) throw await parseError(response)
+  return response.blob()
+}
+
+export async function searchSimilarByImage(
+  imageBase64: string,
+  options: { limit?: number; minScore?: number; cameraId?: string } = {},
+): Promise<import('./types').SimilarEventsResponse> {
+  const body: Record<string, unknown> = { image_base64: imageBase64 }
+  if (options.limit) body.limit = options.limit
+  if (options.minScore !== undefined && options.minScore > 0) body.min_score = options.minScore
+  if (options.cameraId) body.camera_id = options.cameraId
+  return requestJson('/api/search/similar-events', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
+export async function searchSimilarByEvent(
+  eventId: string,
+  options: { limit?: number; minScore?: number; cameraId?: string } = {},
+): Promise<import('./types').SimilarEventsResponse> {
+  const body: Record<string, unknown> = { event_id: eventId }
+  if (options.limit) body.limit = options.limit
+  if (options.minScore !== undefined && options.minScore > 0) body.min_score = options.minScore
+  if (options.cameraId) body.camera_id = options.cameraId
+  return requestJson('/api/search/similar-events', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
+export async function fetchCompanions(eventId: string, windowSeconds = 30): Promise<import('./types').CompanionsResponse> {
+  return requestJson(`/api/events/${encodeURIComponent(eventId)}/companions?window_seconds=${windowSeconds}`)
+}
+
+export async function fetchTrackSummaries(query: {
+  cameraId?: string
+  from?: string
+  to?: string
+  class?: string
+  trackId?: string
+  limit?: number
+} = {}): Promise<{ items: import('./types').TrackSummary[]; total: number }> {
+  const params = new URLSearchParams()
+  if (query.cameraId) params.set('camera_id', query.cameraId)
+  if (query.from) params.set('from', query.from)
+  if (query.to) params.set('to', query.to)
+  if (query.class) params.set('class', query.class)
+  if (query.trackId) params.set('track_id', query.trackId)
+  if (query.limit) params.set('limit', String(query.limit))
+  const suffix = params.toString()
+  return requestJson(`/api/tracks/summary${suffix ? `?${suffix}` : ''}`)
+}
+
 // ---------------- P59：告警联动预案 ----------------
 
 export async function fetchPlaybooks(): Promise<{ items: import('./types').Playbook[] }> {

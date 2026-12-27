@@ -223,6 +223,7 @@ func (p *Postgres) DeleteTenant(ctx context.Context, id string) (map[string]int,
 		{"video_wall_presets", `SELECT count(*) FROM video_wall_presets WHERE tenant_id=$1`, `DELETE FROM video_wall_presets WHERE tenant_id=$1`},
 		{"recording_segments", `SELECT count(*) FROM recording_segments WHERE tenant_id=$1`, `DELETE FROM recording_segments WHERE tenant_id=$1`},
 		{"event_feedback", `SELECT count(*) FROM event_feedback WHERE tenant_id=$1`, `DELETE FROM event_feedback WHERE tenant_id=$1`},
+		{"event_snapshots", `SELECT count(*) FROM event_snapshots WHERE tenant_id=$1`, `DELETE FROM event_snapshots WHERE tenant_id=$1`},
 		{"playbook_runs", `SELECT count(*) FROM playbook_runs WHERE tenant_id=$1`, `DELETE FROM playbook_runs WHERE tenant_id=$1`},
 		{"playbooks", `SELECT count(*) FROM playbooks WHERE tenant_id=$1`, `DELETE FROM playbooks WHERE tenant_id=$1`},
 		{"camera_onvif_devices", `SELECT count(*) FROM camera_onvif_devices WHERE tenant_id=$1`, `DELETE FROM camera_onvif_devices WHERE tenant_id=$1`},
@@ -452,11 +453,15 @@ func (p *Postgres) CreateEvents(ctx context.Context, events []model.Event) error
 		if err != nil {
 			return err
 		}
+		attrJSON, err := marshalEventAttributes(events[i].Attributes)
+		if err != nil {
+			return err
+		}
 		batch.Queue(`INSERT INTO events
-            (id, camera_id, camera_code, camera_name, type, severity, confidence, x, y, z, occurred_at, status, payload, tenant_id)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+            (id, camera_id, camera_code, camera_name, type, severity, confidence, x, y, z, occurred_at, status, payload, attributes, tenant_id)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
 			events[i].ID, events[i].CameraID, events[i].CameraCode, events[i].CameraName, events[i].Type, events[i].Severity,
-			events[i].Confidence, events[i].X, events[i].Y, events[i].Z, events[i].OccurredAt, events[i].Status, payload, tenant)
+			events[i].Confidence, events[i].X, events[i].Y, events[i].Z, events[i].OccurredAt, events[i].Status, payload, attrJSON, tenant)
 	}
 	results := p.pool.SendBatch(ctx, batch)
 	defer results.Close()
@@ -665,6 +670,18 @@ func (p *Postgres) ListTrackPoints(ctx context.Context, filter model.TrackFilter
 	if len(filter.CameraIDs) > 0 {
 		add("camera_id = ANY($%d)", filter.CameraIDs)
 	}
+	if filter.TrackID != "" {
+		add("track_id = $%d", filter.TrackID)
+	}
+	if filter.Class != "" {
+		add("class = $%d", filter.Class)
+	}
+	if filter.From != nil {
+		add("ts >= $%d", *filter.From)
+	}
+	if filter.To != nil {
+		add("ts <= $%d", *filter.To)
+	}
 	query := `SELECT tenant_id, track_id, camera_id, class, x, y, z, ts FROM track_points`
 	if len(conditions) > 0 {
 		query += " WHERE " + strings.Join(conditions, " AND ")
@@ -847,7 +864,7 @@ func (p *Postgres) Counts(ctx context.Context) (model.Counts, error) {
 const cameraSelect = `SELECT id, code, name, area_id, x, y, z, heading, fov_h, fov_v, range_m, status, stream_url, calibration, updated_at, tenant_id, source_url, source_protocol, record_enabled FROM cameras`
 
 const eventSelect = `SELECT id, camera_id, camera_code, camera_name, type, severity, confidence,
-                            x, y, z, occurred_at, status, closed_at, escalated_at, re_escalated_at, payload, tenant_id FROM events`
+                            x, y, z, occurred_at, status, closed_at, escalated_at, re_escalated_at, payload, attributes, tenant_id FROM events`
 
 type rowScanner interface {
 	Scan(dest ...any) error
@@ -877,10 +894,10 @@ func scanCamera(row rowScanner) (model.Camera, error) {
 
 func scanEvent(row rowScanner) (model.Event, error) {
 	var event model.Event
-	var payload []byte
+	var payload, attributes []byte
 	err := row.Scan(&event.ID, &event.CameraID, &event.CameraCode, &event.CameraName, &event.Type, &event.Severity,
 		&event.Confidence, &event.X, &event.Y, &event.Z, &event.OccurredAt, &event.Status, &event.ClosedAt,
-		&event.EscalatedAt, &event.ReEscalatedAt, &payload, &event.TenantID)
+		&event.EscalatedAt, &event.ReEscalatedAt, &payload, &attributes, &event.TenantID)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return model.Event{}, model.ErrNotFound
@@ -902,6 +919,12 @@ func scanEvent(row rowScanner) (model.Event, error) {
 	}
 	if len(payload) > 0 {
 		_ = json.Unmarshal(payload, &event.Payload)
+	}
+	if len(attributes) > 0 {
+		_ = json.Unmarshal(attributes, &event.Attributes)
+	}
+	if len(event.Attributes) == 0 {
+		event.Attributes = nil
 	}
 	return event, nil
 }
@@ -1153,7 +1176,7 @@ func (p *Postgres) EscalateStale(ctx context.Context, before time.Time, severiti
         WHERE tenant_id = $3 AND status NOT IN ('closed','false_positive','review') AND escalated_at IS NULL
           AND occurred_at < $1 AND severity = ANY($2)
         RETURNING id, camera_id, camera_code, camera_name, type, severity, confidence,
-                  x, y, z, occurred_at, status, closed_at, escalated_at, re_escalated_at, payload, tenant_id`, before, severities, tenantOf(ctx))
+                  x, y, z, occurred_at, status, closed_at, escalated_at, re_escalated_at, payload, attributes, tenant_id`, before, severities, tenantOf(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -1383,7 +1406,7 @@ func (p *Postgres) ReEscalateStale(ctx context.Context, before time.Time, severi
         WHERE tenant_id = $3 AND status NOT IN ('closed','false_positive','review') AND escalated_at IS NOT NULL AND re_escalated_at IS NULL
           AND escalated_at < $1 AND severity = ANY($2)
         RETURNING id, camera_id, camera_code, camera_name, type, severity, confidence,
-                  x, y, z, occurred_at, status, closed_at, escalated_at, re_escalated_at, payload, tenant_id`, before, severities, tenantOf(ctx))
+                  x, y, z, occurred_at, status, closed_at, escalated_at, re_escalated_at, payload, attributes, tenant_id`, before, severities, tenantOf(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -1961,7 +1984,7 @@ func (p *Postgres) ExportEvents(ctx context.Context, tenantID string, from, to t
 	rows, err := p.pool.Query(ctx, `
         SELECT id, camera_id, camera_code, camera_name, type, severity, confidence,
                x, y, z, occurred_at, status, payload, closed_at, escalated_at,
-               re_escalated_at, tenant_id
+               re_escalated_at, attributes, tenant_id
           FROM events
          WHERE tenant_id = $3 AND occurred_at >= $1 AND occurred_at < $2
          ORDER BY occurred_at`, from, to, tenantID)
@@ -1973,15 +1996,18 @@ func (p *Postgres) ExportEvents(ctx context.Context, tenantID string, from, to t
 	var count int64
 	for rows.Next() {
 		var event model.Event
-		var payload []byte
+		var payload, attributes []byte
 		if scanErr := rows.Scan(&event.ID, &event.CameraID, &event.CameraCode, &event.CameraName,
 			&event.Type, &event.Severity, &event.Confidence, &event.X, &event.Y, &event.Z,
 			&event.OccurredAt, &event.Status, &payload, &event.ClosedAt, &event.EscalatedAt,
-			&event.ReEscalatedAt, &event.TenantID); scanErr != nil {
+			&event.ReEscalatedAt, &attributes, &event.TenantID); scanErr != nil {
 			return count, scanErr
 		}
 		if len(payload) > 0 {
 			_ = json.Unmarshal(payload, &event.Payload)
+		}
+		if len(attributes) > 0 {
+			_ = json.Unmarshal(attributes, &event.Attributes)
 		}
 		encoded, encodeErr := json.Marshal(event)
 		if encodeErr != nil {
@@ -2019,15 +2045,19 @@ func (p *Postgres) ImportEvents(ctx context.Context, tenantID string, events []m
 		if err != nil {
 			return 0, 0, err
 		}
+		attrJSON, err := marshalEventAttributes(events[i].Attributes)
+		if err != nil {
+			return 0, 0, err
+		}
 		batch.Queue(`INSERT INTO events
             (id, camera_id, camera_code, camera_name, type, severity, confidence, x, y, z,
-             occurred_at, status, payload, closed_at, escalated_at, re_escalated_at, tenant_id)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+             occurred_at, status, payload, attributes, closed_at, escalated_at, re_escalated_at, tenant_id)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
             ON CONFLICT (id, occurred_at) DO NOTHING`,
 			events[i].ID, events[i].CameraID, events[i].CameraCode, events[i].CameraName,
 			events[i].Type, events[i].Severity, events[i].Confidence,
 			events[i].X, events[i].Y, events[i].Z, events[i].OccurredAt, events[i].Status,
-			payload, events[i].ClosedAt, events[i].EscalatedAt, events[i].ReEscalatedAt, tenantID)
+			payload, attrJSON, events[i].ClosedAt, events[i].EscalatedAt, events[i].ReEscalatedAt, tenantID)
 	}
 	results := p.pool.SendBatch(ctx, batch)
 	defer results.Close()
@@ -2535,6 +2565,188 @@ func (p *Postgres) ListPlaybookRuns(ctx context.Context, filter PlaybookRunFilte
 			return nil, scanErr
 		}
 		out = append(out, run)
+	}
+	return out, rows.Err()
+}
+
+// ---- P60.0: structured search + snapshots ----------------------------------
+
+func marshalEventAttributes(attributes map[string]any) ([]byte, error) {
+	if attributes == nil {
+		attributes = map[string]any{}
+	}
+	return json.Marshal(attributes)
+}
+
+func likePattern(query string) string {
+	replacer := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return "%" + replacer.Replace(query) + "%"
+}
+
+// SearchEvents returns matching events (sorted, paginated) and the total count.
+func (p *Postgres) SearchEvents(ctx context.Context, filter EventSearchFilter) ([]model.Event, int, error) {
+	conditions := []string{"tenant_id = $1"}
+	args := []any{tenantOf(ctx)}
+	if filter.Type != "" {
+		args = append(args, filter.Type)
+		conditions = append(conditions, fmt.Sprintf("type = $%d", len(args)))
+	}
+	if filter.Severity != "" {
+		args = append(args, filter.Severity)
+		conditions = append(conditions, fmt.Sprintf("severity = $%d", len(args)))
+	}
+	if filter.Status != "" {
+		args = append(args, filter.Status)
+		conditions = append(conditions, fmt.Sprintf("status = $%d", len(args)))
+	}
+	if filter.CameraID != "" {
+		args = append(args, filter.CameraID)
+		conditions = append(conditions, fmt.Sprintf("camera_id = $%d", len(args)))
+	}
+	if len(filter.CameraIDs) > 0 {
+		args = append(args, filter.CameraIDs)
+		conditions = append(conditions, fmt.Sprintf("camera_id = ANY($%d)", len(args)))
+	}
+	if filter.From != nil {
+		args = append(args, *filter.From)
+		conditions = append(conditions, fmt.Sprintf("occurred_at >= $%d", len(args)))
+	}
+	if filter.To != nil {
+		args = append(args, *filter.To)
+		conditions = append(conditions, fmt.Sprintf("occurred_at <= $%d", len(args)))
+	}
+	if filter.MinConfidence != nil {
+		args = append(args, *filter.MinConfidence)
+		conditions = append(conditions, fmt.Sprintf("confidence >= $%d", len(args)))
+	}
+	if filter.MaxConfidence != nil {
+		args = append(args, *filter.MaxConfidence)
+		conditions = append(conditions, fmt.Sprintf("confidence <= $%d", len(args)))
+	}
+	for key, value := range filter.Attrs {
+		args = append(args, key)
+		keyPos := len(args)
+		args = append(args, value)
+		conditions = append(conditions, fmt.Sprintf("lower(COALESCE(attributes->>$%d,'')) = lower($%d)", keyPos, len(args)))
+	}
+	if query := strings.TrimSpace(filter.Query); query != "" {
+		args = append(args, likePattern(query))
+		pos := len(args)
+		conditions = append(conditions, fmt.Sprintf(
+			"(id ILIKE $%d ESCAPE '\\' OR camera_code ILIKE $%d ESCAPE '\\' OR camera_name ILIKE $%d ESCAPE '\\' OR type ILIKE $%d ESCAPE '\\' OR COALESCE(payload::text,'') ILIKE $%d ESCAPE '\\' OR COALESCE(attributes::text,'') ILIKE $%d ESCAPE '\\')",
+			pos, pos, pos, pos, pos, pos))
+	}
+	where := " WHERE " + strings.Join(conditions, " AND ")
+	var total int
+	if err := p.pool.QueryRow(ctx, `SELECT count(*) FROM events`+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	orderBy := " ORDER BY occurred_at DESC, id DESC"
+	switch filter.Sort {
+	case "occurred_asc":
+		orderBy = " ORDER BY occurred_at ASC, id ASC"
+	case "confidence_desc":
+		orderBy = " ORDER BY confidence DESC, occurred_at DESC, id DESC"
+	}
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 5000
+	}
+	if limit > 5000 {
+		limit = 5000
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+	args = append(args, limit, offset)
+	query := eventSelect + where + orderBy + fmt.Sprintf(" LIMIT $%d OFFSET $%d", len(args)-1, len(args))
+	rows, err := p.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	out := make([]model.Event, 0, 32)
+	for rows.Next() {
+		event, scanErr := scanEvent(rows)
+		if scanErr != nil {
+			return nil, 0, scanErr
+		}
+		out = append(out, event)
+	}
+	return out, total, rows.Err()
+}
+
+// UpsertEventSnapshot stores or replaces an event's snapshot + descriptors.
+func (p *Postgres) UpsertEventSnapshot(ctx context.Context, snapshot model.EventSnapshot) error {
+	histogram, err := json.Marshal(snapshot.Histogram)
+	if err != nil {
+		return err
+	}
+	if len(snapshot.Histogram) == 0 {
+		histogram = []byte("[]")
+	}
+	_, err = p.pool.Exec(ctx, `
+        INSERT INTO event_snapshots (event_id, tenant_id, camera_id, content_type, width, height, size_bytes, dhash, histogram, image, created_at, updated_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,now(),now())
+        ON CONFLICT (event_id) DO UPDATE SET
+            camera_id=EXCLUDED.camera_id, content_type=EXCLUDED.content_type, width=EXCLUDED.width,
+            height=EXCLUDED.height, size_bytes=EXCLUDED.size_bytes, dhash=EXCLUDED.dhash,
+            histogram=EXCLUDED.histogram, image=EXCLUDED.image, updated_at=now()`,
+		snapshot.EventID, tenantOf(ctx), snapshot.CameraID, snapshot.ContentType, snapshot.Width, snapshot.Height,
+		snapshot.SizeBytes, snapshot.DHash, histogram, snapshot.Image)
+	return err
+}
+
+const eventSnapshotSelect = `SELECT event_id, tenant_id, camera_id, content_type, width, height, size_bytes, dhash, histogram, created_at, updated_at FROM event_snapshots`
+
+func scanEventSnapshot(row rowScanner) (model.EventSnapshot, error) {
+	var snap model.EventSnapshot
+	var histogram []byte
+	if err := row.Scan(&snap.EventID, &snap.TenantID, &snap.CameraID, &snap.ContentType, &snap.Width, &snap.Height,
+		&snap.SizeBytes, &snap.DHash, &histogram, &snap.CreatedAt, &snap.UpdatedAt); err != nil {
+		return model.EventSnapshot{}, err
+	}
+	if len(histogram) > 0 {
+		_ = json.Unmarshal(histogram, &snap.Histogram)
+	}
+	return snap, nil
+}
+
+// GetEventSnapshot returns one snapshot including its image bytes.
+func (p *Postgres) GetEventSnapshot(ctx context.Context, eventID string) (model.EventSnapshot, bool, error) {
+	var snap model.EventSnapshot
+	var histogram []byte
+	err := p.pool.QueryRow(ctx, `SELECT event_id, tenant_id, camera_id, content_type, width, height, size_bytes, dhash, histogram, created_at, updated_at, image
+        FROM event_snapshots WHERE event_id=$1 AND tenant_id=$2`, eventID, tenantOf(ctx)).
+		Scan(&snap.EventID, &snap.TenantID, &snap.CameraID, &snap.ContentType, &snap.Width, &snap.Height,
+			&snap.SizeBytes, &snap.DHash, &histogram, &snap.CreatedAt, &snap.UpdatedAt, &snap.Image)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return model.EventSnapshot{}, false, nil
+		}
+		return model.EventSnapshot{}, false, err
+	}
+	if len(histogram) > 0 {
+		_ = json.Unmarshal(histogram, &snap.Histogram)
+	}
+	return snap, true, nil
+}
+
+// ListEventSnapshots returns descriptor metadata (no image bytes), newest first.
+func (p *Postgres) ListEventSnapshots(ctx context.Context) ([]model.EventSnapshot, error) {
+	rows, err := p.pool.Query(ctx, eventSnapshotSelect+` WHERE tenant_id=$1 ORDER BY created_at DESC, event_id DESC LIMIT 2000`, tenantOf(ctx))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]model.EventSnapshot, 0, 16)
+	for rows.Next() {
+		snap, scanErr := scanEventSnapshot(rows)
+		if scanErr != nil {
+			return nil, scanErr
+		}
+		out = append(out, snap)
 	}
 	return out, rows.Err()
 }

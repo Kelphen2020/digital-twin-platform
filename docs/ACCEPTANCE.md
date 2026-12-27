@@ -2188,3 +2188,25 @@ SKIP  smoke (postgres)  (--quick)
 
 见 `docs/API_P59.md` §7：内置 4 类动作（上墙/广播/门禁经通用 webhook）；编排为表单+连线非拖拽画布；
 replay 仅解析窗口；自动触发仅 ingest 路径；无并发上限/取消/整预案重跑；运行历史不存预案快照；通知 URL 无白名单。
+
+---
+
+# P60.0 验收记录（2026-12-28 凌晨）
+
+## 210. 目标检索增强
+
+| 项 | 说明 | 证据 |
+|---|---|---|
+| 属性存储 | 迁移 026 `events.attributes`（GIN）+ `event_snapshots`；Detection `attributes` → 事件；`track_id` 进 payload；PG 事件查询/导出/升级列清单同步；归档保留属性 | PG `TestPostgresSearch` + 单测 |
+| 推理属性 | `services/inference/attributes.py`：bbox 前景均值 RGB → color 启发式；4 项单测；实机事件带 `attributes.color` | Python 25 项 + 实机 |
+| 检索 API | `GET /api/search/events`：q/type/severity/status/camera/area/from/to/confidence/`attr.*`/sort/limit/offset + facets + 可见性 + 14 组非法 400 | `TestEventSearchFiltersAndIngestAttributes` |
+| 以图搜图 | `POST /api/events/{id}/snapshot`、`GET .../snapshot`、`POST /api/search/similar-events`；dHash 64bit + 4×4×4 前景直方图；score=0.5 hash + 0.5 hist | `internal/vision` 6 项 + `TestSnapshotsSimilarityAndSearchFlag` + PG |
+| 轨迹/同行 | `/api/tracks/summary` 聚合；`/api/events/{id}/companions`（track_id → payload → ±3s 最近点回退；重合秒/最近/平均距离） | `TestTrackSummaryAndCompanions` + PG TrackFilter |
+| 实机数据 | 6 条 track 事件 + 4 张快照；attr.color=red 4、attr.plate 2、q=京A12345 2；相似 c2=1.0 / 蓝绿=0.5；同行 trk_p60_b 20s/3.61m/3.82m；轨迹摘要 a 2点/60s/1.0m、b 2点/20s/0.5m | 见 API_P60 §6 |
+| 前端 | 侧栏「检索」：过滤/属性行/分面/结果卡片+缩略图/分页/以图搜图（上传图或事件快照）；事件详情：属性 chips/快照上传/同行表 | 浏览器 E2E + 3 截图 |
+| 回归 | go test、golangci-lint、pnpm typecheck/lint/build、make smoke 263、CI 6 job、CI 无 ffmpeg 覆盖率 | 见 CI |
+
+## 211. 已知限制（P60.0）
+
+见 `docs/API_P60.md` §7：轻量经典描述子非深度 ReID；快照存 DB bytea、人工上传、无自动截帧/删除；颜色为启发式；
+q 为 ILIKE；facets 上限 5000；同行仅同相机/依赖 track_id+世界坐标；轨迹摘要不含速度/方向。

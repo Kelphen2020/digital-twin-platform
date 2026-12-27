@@ -34,6 +34,7 @@ from typing import Any
 from urllib import error as urlerror
 from urllib import request as urlrequest
 
+from attributes import annotate_color_attributes
 from detector import MotionDetector, YoloDetector, build_detector
 from frames import FrameGrabError, grab_frame
 
@@ -233,6 +234,9 @@ class InferenceService:
                 cycle_had_error = True
                 continue
             detect_ms = (time.perf_counter() - detect_start) * 1000.0
+            if detections:
+                # P60: attach a coarse colour attribute (mean RGB inside the bbox).
+                detections = annotate_color_attributes(jpeg, detections)
 
             now = iso_now()
             with self.lock:

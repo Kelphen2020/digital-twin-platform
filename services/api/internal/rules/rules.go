@@ -138,7 +138,16 @@ func (e *Engine) Evaluate(camera model.Camera, cfg model.CameraRules, batch []mo
 		}
 		e.last[key] = occurredAt
 		x, y, z, source := ProjectToWorld(camera, detection)
-		result.Events = append(result.Events, model.Event{
+		payload := map[string]any{
+			"class":        detection.Class,
+			"bbox":         detection.BBox,
+			"confidence":   detection.Confidence,
+			"world_source": source,
+		}
+		if detection.TrackID != "" {
+			payload["track_id"] = detection.TrackID
+		}
+		event := model.Event{
 			ID:         newEventID(),
 			CameraID:   camera.ID,
 			CameraCode: camera.Code,
@@ -151,13 +160,16 @@ func (e *Engine) Evaluate(camera model.Camera, cfg model.CameraRules, batch []mo
 			Z:          z,
 			OccurredAt: occurredAt.UTC(),
 			Status:     "new",
-			Payload: map[string]any{
-				"class":        detection.Class,
-				"bbox":         detection.BBox,
-				"confidence":   detection.Confidence,
-				"world_source": source,
-			},
-		})
+			Payload:    payload,
+		}
+		if len(detection.Attributes) > 0 {
+			attributes := make(map[string]any, len(detection.Attributes))
+			for key, value := range detection.Attributes {
+				attributes[key] = value
+			}
+			event.Attributes = attributes
+		}
+		result.Events = append(result.Events, event)
 	}
 	e.prune(occurredAt)
 	return result

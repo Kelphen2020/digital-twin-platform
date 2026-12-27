@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   EVENT_ACTION_LABELS,
   EVENT_STATUS_COLORS,
@@ -11,9 +11,10 @@ import {
   SEVERITY_LABELS,
   formatDateTime,
 } from '../labels'
+import { apiErrorMessage, fetchCompanions, fetchEventSnapshotBlob, uploadEventSnapshot } from '../api'
 import { useAuthStore } from '../store/auth'
 import { useTwinStore } from '../store/twin'
-import type { OrderPriority } from '../types'
+import type { CompanionsResponse, EventType, OrderPriority } from '../types'
 import RecordingPlayer from './RecordingPlayer.vue'
 
 const {
@@ -32,10 +33,25 @@ const {
 const { can } = useAuthStore()
 
 const showReplay = ref(false)
+const snapshotUrl = ref('')
+const snapshotLoading = ref(false)
+const snapshotError = ref('')
+const snapshotUploading = ref(false)
+const companions = ref<CompanionsResponse | null>(null)
+const companionsLoading = ref(false)
+const companionsError = ref('')
+const companionsWindow = ref(30)
+
 watch(
   () => selectedEvent.value?.id,
-  () => {
+  (id) => {
     showReplay.value = false
+    if (snapshotUrl.value) URL.revokeObjectURL(snapshotUrl.value)
+    snapshotUrl.value = ''
+    snapshotError.value = ''
+    companions.value = null
+    companionsError.value = ''
+    if (id) void loadSnapshot(id)
   },
 )
 
@@ -75,6 +91,83 @@ const ackLabel = computed(() => {
   return '确认'
 })
 const disabledReason = computed(() => (canHandle.value ? '' : '观察员为只读角色，无处置权限'))
+function eventTypeLabelSafe(type: string): string {
+  return EVENT_TYPE_LABELS[type as EventType] ?? type
+}
+
+const attrEntries = computed<[string, string][]>(() => {
+  const attrs = event.value?.attributes ?? {}
+  return Object.entries(attrs)
+    .filter(([, value]) => value !== null && value !== undefined && typeof value !== 'object')
+    .map(([key, value]) => [key, String(value)] as [string, string])
+})
+
+async function loadSnapshot(eventId = state.selectedEventId ?? ''): Promise<void> {
+  if (!eventId) return
+  snapshotLoading.value = true
+  snapshotError.value = ''
+  try {
+    const blob = await fetchEventSnapshotBlob(eventId)
+    if (snapshotUrl.value) URL.revokeObjectURL(snapshotUrl.value)
+    snapshotUrl.value = URL.createObjectURL(blob)
+  } catch {
+    // 404 = 还没有快照；静默显示占位说明
+    snapshotUrl.value = ''
+  } finally {
+    snapshotLoading.value = false
+  }
+}
+
+function onSnapshotFile(picked: Event): void {
+  const input = picked.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  if (!file.type.startsWith('image/')) {
+    snapshotError.value = '请选择 PNG / JPEG / GIF 图片'
+    return
+  }
+  const eventId = event.value?.id
+  if (!eventId) return
+  const reader = new FileReader()
+  reader.onload = () => {
+    void (async () => {
+      snapshotUploading.value = true
+      snapshotError.value = ''
+      try {
+        await uploadEventSnapshot(eventId, String(reader.result ?? ''))
+        await loadSnapshot(eventId)
+        actionSuccess.value = '事件快照已上传（可用于以图搜图）'
+      } catch (err) {
+        snapshotError.value = apiErrorMessage(err)
+      } finally {
+        snapshotUploading.value = false
+        input.value = ''
+      }
+    })()
+  }
+  reader.readAsDataURL(file)
+}
+
+async function loadCompanions(): Promise<void> {
+  const eventId = event.value?.id
+  if (!eventId) return
+  companionsLoading.value = true
+  companionsError.value = ''
+  try {
+    companions.value = await fetchCompanions(eventId, companionsWindow.value)
+  } catch (err) {
+    companionsError.value = apiErrorMessage(err)
+  } finally {
+    companionsLoading.value = false
+  }
+}
+
+onMounted(() => {
+  void loadSnapshot()
+})
+onBeforeUnmount(() => {
+  if (snapshotUrl.value) URL.revokeObjectURL(snapshotUrl.value)
+})
 
 // 切换事件时重置本地表单状态
 watch(
@@ -241,6 +334,53 @@ function closePanel(): void {
           <dd class="mono">{{ formatDateTime(event.re_escalated_at) }}</dd>
         </div>
       </dl>
+
+      <div v-if="attrEntries.length" class="event-attrs">
+        <h3>事件属性</h3>
+        <div class="search-attrs">
+          <span v-for="[key, value] in attrEntries" :key="key" class="search-attr">{{ key }}: {{ value }}</span>
+        </div>
+      </div>
+
+      <div class="event-snapshot-section">
+        <div class="event-section-head">
+          <h3>事件快照</h3>
+          <label v-if="canHandle" class="tiny-btn snapshot-upload-btn">
+            {{ snapshotUploading ? '上传中…' : snapshotUrl ? '替换快照' : '上传快照' }}
+            <input type="file" accept="image/png,image/jpeg,image/gif" hidden :disabled="snapshotUploading" @change="onSnapshotFile" />
+          </label>
+        </div>
+        <p v-if="snapshotError" class="form-error">{{ snapshotError }}</p>
+        <img v-if="snapshotUrl" :src="snapshotUrl" class="event-snapshot-img" alt="事件快照" />
+        <p v-else-if="!snapshotLoading" class="wall-hint">暂无快照。上传后可在「检索」页以图搜图 / 用事件快照找相似。</p>
+      </div>
+
+      <div class="event-companions">
+        <div class="event-section-head">
+          <h3>同行轨迹分析</h3>
+          <button class="tiny-btn" :disabled="companionsLoading" @click="loadCompanions">
+            {{ companionsLoading ? '分析中…' : `分析同行（±${companionsWindow}s）` }}
+          </button>
+        </div>
+        <p v-if="companionsError" class="form-error">{{ companionsError }}</p>
+        <template v-if="companions">
+          <p class="wall-hint">
+            {{ companions.message || `事件轨迹 ${companions.track_id} · 窗口 ±${companions.window_seconds}s · 同行 ${companions.companions.length} 条` }}
+          </p>
+          <table v-if="companions.companions.length" class="gov-table">
+            <thead><tr><th>轨迹</th><th>类别</th><th class="num">重合</th><th class="num">最近</th><th class="num">平均</th></tr></thead>
+            <tbody>
+              <tr v-for="item in companions.companions" :key="item.track_id">
+                <td class="mono">{{ item.track_id }}</td>
+                <td>{{ eventTypeLabelSafe(item.class) }}</td>
+                <td class="num">{{ item.overlap_seconds }}s</td>
+                <td class="num">{{ item.min_distance_m }}m</td>
+                <td class="num">{{ item.mean_distance_m }}m</td>
+              </tr>
+            </tbody>
+          </table>
+        </template>
+      </div>
 
       <div v-if="state.eventDetailLoading" class="detail-loading">正在加载处置详情…</div>
       <p v-else-if="state.eventDetailError" class="form-error">

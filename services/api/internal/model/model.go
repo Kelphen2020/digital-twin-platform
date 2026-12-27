@@ -145,6 +145,10 @@ type Event struct {
 	EscalatedAt   *time.Time     `json:"escalated_at,omitempty"`
 	ReEscalatedAt *time.Time     `json:"re_escalated_at,omitempty"`
 	Payload       map[string]any `json:"payload"`
+	// P60: structured attributes extracted from the detection (color, plate, …).
+	Attributes map[string]any `json:"attributes,omitempty"`
+	// HasSnapshot is filled by list/search responses when a snapshot exists.
+	HasSnapshot bool `json:"has_snapshot,omitempty"`
 }
 
 // NotificationSettings controls webhook delivery of events and escalations.
@@ -275,6 +279,11 @@ type TrackFilter struct {
 	Since     *time.Time
 	Limit     int
 	CameraIDs []string
+	// P60: range / identity filters for trajectory and companion analysis.
+	From    *time.Time
+	To      *time.Time
+	TrackID string
+	Class   string
 }
 
 // World is an optional pre-computed ground position for a detection.
@@ -291,6 +300,8 @@ type Detection struct {
 	BBox       [4]float64 `json:"bbox"`
 	TrackID    string     `json:"track_id,omitempty"`
 	World      *World     `json:"world,omitempty"`
+	// P60: optional structured attributes (color, vehicle_type, plate, …).
+	Attributes map[string]any `json:"attributes,omitempty"`
 }
 
 // IngestRequest is the body of POST /api/ingest/detections.
@@ -772,4 +783,52 @@ type PlaybookRun struct {
 	StartedAt    time.Time         `json:"started_at"`
 	FinishedAt   time.Time         `json:"finished_at"`
 	CreatedAt    time.Time         `json:"created_at"`
+}
+
+// EventSnapshot is an event's still image plus P60 image-search descriptors
+// (64-bit difference hash + 4x4x4 RGB colour histogram).
+type EventSnapshot struct {
+	EventID     string    `json:"event_id"`
+	TenantID    string    `json:"tenant_id,omitempty"`
+	CameraID    string    `json:"camera_id,omitempty"`
+	ContentType string    `json:"content_type"`
+	Width       int       `json:"width"`
+	Height      int       `json:"height"`
+	SizeBytes   int       `json:"size_bytes"`
+	DHash       string    `json:"dhash"`
+	Histogram   []float64 `json:"histogram,omitempty"`
+	Image       []byte    `json:"-"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// TrackSummary aggregates one track's points (P60 trajectory basics).
+type TrackSummary struct {
+	TrackID         string    `json:"track_id"`
+	Class           string    `json:"class"`
+	CameraID        string    `json:"camera_id,omitempty"`
+	FirstSeen       time.Time `json:"first_seen"`
+	LastSeen        time.Time `json:"last_seen"`
+	DurationSeconds float64   `json:"duration_seconds"`
+	Points          int       `json:"points"`
+	StartX          float64   `json:"start_x"`
+	StartY          float64   `json:"start_y"`
+	StartZ          float64   `json:"start_z"`
+	EndX            float64   `json:"end_x"`
+	EndY            float64   `json:"end_y"`
+	EndZ            float64   `json:"end_z"`
+	DistanceM       float64   `json:"distance_m"`
+}
+
+// Companion is another track observed near the subject event (P60 companion
+// analysis). Distances are world-space metres (may be 0 for fallback points).
+type Companion struct {
+	TrackID        string    `json:"track_id"`
+	Class          string    `json:"class"`
+	Points         int       `json:"points"`
+	FirstSeen      time.Time `json:"first_seen"`
+	LastSeen       time.Time `json:"last_seen"`
+	OverlapSeconds float64   `json:"overlap_seconds"`
+	MinDistanceM   float64   `json:"min_distance_m"`
+	MeanDistanceM  float64   `json:"mean_distance_m"`
 }

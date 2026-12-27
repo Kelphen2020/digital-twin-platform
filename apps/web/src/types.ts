@@ -113,6 +113,10 @@ export interface TwinEvent {
   /** 二次升级时间（P8，可空）；非空表示升级后超时仍未关闭。 */
   re_escalated_at?: string | null
   payload: Record<string, unknown> | null
+  /** P60：结构化属性（颜色、车牌、车型…）。 */
+  attributes?: Record<string, unknown> | null
+  /** P60：是否有事件快照。 */
+  has_snapshot?: boolean
 }
 
 /** 事件处置动作（审计时间线）。 */
@@ -942,7 +946,7 @@ export interface ReplayFeedItem {
   receivedAt: number
 }
 
-export type SidebarTab = 'events' | 'stats' | 'orders' | 'duty' | 'settings' | 'audit' | 'bus' | 'users' | 'tenant' | 'overview' | 'wall' | 'integrations' | 'governance' | 'playbooks'
+export type SidebarTab = 'events' | 'stats' | 'orders' | 'duty' | 'settings' | 'audit' | 'bus' | 'users' | 'tenant' | 'overview' | 'wall' | 'integrations' | 'governance' | 'playbooks' | 'search'
 
 /** GET /api/tenants/{id}/overview 的响应（P37.0 内嵌运维面板）。 */
 export interface TenantOverview {
@@ -1271,4 +1275,102 @@ export interface PlaybookRun {
   started_at: string
   finished_at: string
   created_at?: string
+}
+
+
+/** P60：事件快照元数据（不含图片字节）。 */
+export interface EventSnapshotMeta {
+  event_id: string
+  camera_id?: string
+  content_type: string
+  width: number
+  height: number
+  size_bytes: number
+  dhash: string
+  created_at?: string
+  updated_at?: string
+}
+
+export interface SearchFacetCamera {
+  id: string
+  code: string
+  name: string
+  area_id?: string
+  count: number
+}
+
+export interface SearchFacets {
+  types: Record<string, number>
+  severities: Record<string, number>
+  statuses: Record<string, number>
+  cameras: SearchFacetCamera[]
+  areas: Record<string, number>
+  attributes: Record<string, Record<string, number>>
+}
+
+export interface EventSearchResponse {
+  items: TwinEvent[]
+  total: number
+  limit: number
+  offset: number
+  sort: string
+  facets: SearchFacets
+  truncated?: boolean
+}
+
+export interface SimilarEventItem {
+  event: TwinEvent
+  score: number
+  hash_similarity: number
+  color_similarity: number
+  snapshot_url: string
+}
+
+export interface SimilarEventsResponse {
+  query: { image?: boolean; event_id?: string; dhash?: string }
+  items: SimilarEventItem[]
+  total: number
+  limit: number
+  min_score: number
+  weights: { hash: number; color: number }
+}
+
+export interface CompanionTrack {
+  track_id: string
+  class: string
+  points: number
+  first_seen: string
+  last_seen: string
+  overlap_seconds: number
+  min_distance_m: number
+  mean_distance_m: number
+}
+
+export interface CompanionsResponse {
+  event_id: string
+  camera_id: string
+  track_id: string
+  window_seconds: number
+  from: string
+  to: string
+  subject: { track_id: string; class: string; points: number; first_seen?: string; last_seen?: string } | null
+  companions: CompanionTrack[]
+  message?: string
+}
+
+export interface TrackSummary {
+  track_id: string
+  class: string
+  camera_id?: string
+  first_seen: string
+  last_seen: string
+  duration_seconds: number
+  points: number
+  start_x: number
+  start_y: number
+  start_z: number
+  end_x: number
+  end_y: number
+  end_z: number
+  distance_m: number
 }

@@ -4786,3 +4786,41 @@ dd {
 .pb-editor-body .rules-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 8px; }
 .pb-editor-body .rules-grid label { display: flex; flex-direction: column; gap: 2px; font-size: 10px; color: #94a3b8; }
 .pb-editor-body .rules-grid input { padding: 3px 5px; font-size: 11px; border-radius: 6px; background: rgba(2, 6, 23, 0.7); color: #e2e8f0; border: 1px solid rgba(148, 163, 184, 0.25); }
+
+/* ================= P60: target search / snapshots / companions ================= */
+.search-panel { padding: 10px 12px 16px; }
+.search-filters { display: flex; flex-direction: column; gap: 5px; margin: 4px 0 6px; }
+.search-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; }
+.search-grid label { display: flex; flex-direction: column; gap: 2px; font-size: 10px; color: #94a3b8; }
+.search-grid .search-q { grid-column: 1 / -1; }
+.search-grid input, .search-grid select { padding: 3px 5px; font-size: 11px; border-radius: 6px; background: rgba(2, 6, 23, 0.7); color: #e2e8f0; border: 1px solid rgba(148, 163, 184, 0.25); }
+.search-attr-rows { display: flex; flex-direction: column; gap: 3px; }
+.search-attr-row { display: flex; align-items: center; gap: 4px; font-size: 11px; }
+.search-attr-row input { padding: 2px 5px; font-size: 11px; border-radius: 6px; background: rgba(2, 6, 23, 0.7); color: #e2e8f0; border: 1px solid rgba(148, 163, 184, 0.25); width: 120px; }
+.search-actions { display: flex; gap: 5px; margin-top: 2px; }
+.search-facets { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; margin: 4px 0; }
+.search-facet { padding: 1px 6px; border-radius: 999px; font-size: 10px; border: 1px solid rgba(148, 163, 184, 0.25); background: rgba(15, 23, 42, 0.6); color: #cbd5e1; cursor: pointer; }
+.search-facet.active { border-color: #38bdf8; color: #7dd3fc; background: rgba(56, 189, 248, 0.14); }
+.search-results { display: flex; flex-direction: column; gap: 5px; margin: 6px 0; }
+.search-card { display: flex; gap: 7px; padding: 6px 7px; border-radius: 8px; background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(148, 163, 184, 0.2); font-size: 11px; }
+.search-card-body { flex: 1; min-width: 0; }
+.search-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.search-chip { padding: 0 5px; border-radius: 999px; font-size: 10px; background: rgba(148, 163, 184, 0.16); color: #cbd5f5; }
+.search-thumb { width: 64px; height: 48px; object-fit: cover; border-radius: 6px; border: 1px solid rgba(148, 163, 184, 0.25); flex: 0 0 auto; }
+.search-attrs { display: inline-flex; flex-wrap: wrap; gap: 3px; margin: 3px 0; }
+.search-attr { padding: 0 5px; border-radius: 5px; font-size: 10px; background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.25); color: #7dd3fc; }
+.search-card-actions { display: flex; align-items: center; gap: 6px; margin-top: 3px; }
+.search-pager { display: flex; align-items: center; gap: 8px; justify-content: center; margin: 4px 0; }
+.search-score { font-size: 14px; color: #4ade80; }
+.search-sim-inputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 5px 0; }
+.search-sim-block { display: flex; flex-direction: column; gap: 4px; font-size: 11px; }
+.search-sim-block h4 { margin: 0; font-size: 11px; color: #cbd5f5; }
+.search-sim-block select { padding: 2px 4px; font-size: 11px; border-radius: 6px; background: rgba(2, 6, 23, 0.7); color: #e2e8f0; border: 1px solid rgba(148, 163, 184, 0.25); }
+.search-sim-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.search-query-preview { max-width: 120px; max-height: 90px; border-radius: 6px; border: 1px solid rgba(148, 163, 184, 0.3); object-fit: contain; background: #0b1220; }
+.event-attrs h3, .event-snapshot-section h3, .event-companions h3 { margin: 8px 0 3px; font-size: 11px; color: #cbd5f5; }
+.event-section-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.snapshot-upload-btn { position: relative; overflow: hidden; cursor: pointer; display: inline-flex; align-items: center; }
+.event-snapshot-img { max-width: 100%; max-height: 170px; border-radius: 8px; border: 1px solid rgba(148, 163, 184, 0.25); margin: 3px 0; object-fit: contain; background: #0b1220; }
+.event-companions .gov-table { font-size: 10px; }
+.event-companions .gov-table th, .event-companions .gov-table td { padding: 2px 4px; }
