@@ -33,6 +33,7 @@ import (
 	"digital-twin-platform/api/internal/metrics"
 	"digital-twin-platform/api/internal/model"
 	"digital-twin-platform/api/internal/realtime"
+	"digital-twin-platform/api/internal/recording"
 	"digital-twin-platform/api/internal/rules"
 	"digital-twin-platform/api/internal/store"
 )
@@ -74,6 +75,10 @@ type Server struct {
 	media                *media.Gateway
 	hlsDir               string
 	legacyHLS            string
+	recorder             *recording.Recorder
+	recordingDir         string
+	recordingRetention   time.Duration
+	recordingIndexEvery  time.Duration
 	downloadTokens       *downloadTokenStore
 	archive              *archiveSettings
 	lastArchive          []archiveResult
@@ -144,6 +149,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/video-wall/presets/{id}", s.handleDeleteVideoWallPreset)
 	mux.HandleFunc("GET /api/media/status", s.handleMediaStatus)
 	mux.HandleFunc("POST /api/media/probe", s.handleProbeMedia)
+	mux.HandleFunc("PUT /api/cameras/{id}/recording", s.handleSetCameraRecording)
+	mux.HandleFunc("GET /api/recordings", s.handleListRecordings)
+	mux.HandleFunc("GET /api/recordings/status", s.handleRecordingStatus)
+	mux.HandleFunc("POST /api/recordings/purge", s.handlePurgeRecordings)
+	mux.HandleFunc("GET /api/events/{id}/replay", s.handleEventReplay)
+	mux.HandleFunc("GET /recordings/{rest...}", s.handleRecordingsFile)
 	mux.HandleFunc("PUT /api/cameras/{id}/source", s.handleSetCameraSource)
 	mux.HandleFunc("DELETE /api/cameras/{id}/source", s.handleDeleteCameraSource)
 	mux.HandleFunc("POST /api/cameras/{id}/source/restart", s.handleRestartCameraSource)
@@ -305,6 +316,12 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 		// P53: HLS playlists/segments are fetched by <video> elements which cannot
 		// send Authorization headers; they are public on the trusted local network.
 		if strings.HasPrefix(path, "/hls/") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		// P55: recorded MP4 segments are fetched by <video> elements, which cannot
+		// send Authorization headers. Public on the trusted local network, like /hls/.
+		if strings.HasPrefix(path, "/recordings/") {
 			next.ServeHTTP(w, r)
 			return
 		}

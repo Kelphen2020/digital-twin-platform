@@ -38,6 +38,8 @@ export interface Camera {
   /** P53：上游媒体源与协议（媒体网关据此拉流并重发布 HLS）。 */
   source_url?: string
   source_protocol?: CameraSourceProtocol | ''
+  /** P55：是否开启分段录像。 */
+  record_enabled?: boolean
   calibration?: CameraCalibration | null
   updated_at: string
 }
@@ -59,6 +61,9 @@ export interface MediaStatusItem {
   error?: string
   started_at?: string
   updated_at?: string
+  /** P55：该相机是否开启录像 + 录像进程状态。 */
+  record_enabled?: boolean
+  recording_state?: string
 }
 
 export interface MediaStatusResponse {
@@ -941,4 +946,61 @@ export interface VideoWallPresetPayload {
   dwell_seconds?: number
   camera_ids?: string[]
   auto_rotate?: boolean
+}
+
+
+/** P55：一段已完成的 MP4 录像。 */
+export interface RecordingSegment {
+  tenant_id?: string
+  id: string
+  camera_id: string
+  camera_code: string
+  file_name: string
+  started_at: string
+  ended_at: string
+  duration_seconds: number
+  size_bytes: number
+  created_at?: string
+}
+
+export interface RecordingListResponse {
+  items: RecordingSegment[]
+  from?: string
+  to?: string
+  total?: number
+}
+
+/** P55：GET /api/events/{id}/replay 的响应。 */
+export interface EventReplayResponse {
+  event_id: string
+  camera_id: string
+  camera_code?: string
+  event_at: string
+  window_start: string
+  window_end: string
+  before_seconds: number
+  after_seconds: number
+  start_offset_seconds: number
+  has_recording: boolean
+  segments: RecordingSegment[]
+}
+
+/** P55：GET /api/recordings/status 的单项。 */
+export interface RecordingStatusItem {
+  camera_id: string
+  code: string
+  name: string
+  record_enabled: boolean
+  state: string
+  restarts: number
+  error?: string
+  segment_seconds?: number
+  segment_dir?: string
+}
+
+export interface RecordingStatusResponse {
+  items: RecordingStatusItem[]
+  ffmpeg_available: boolean
+  retention_hours: number
+  index_seconds: number
 }

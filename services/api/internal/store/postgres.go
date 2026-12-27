@@ -221,6 +221,7 @@ func (p *Postgres) DeleteTenant(ctx context.Context, id string) (map[string]int,
 	steps := []cleanupStep{
 		{"refresh_tokens", `SELECT count(*) FROM refresh_tokens WHERE tenant_id=$1`, `DELETE FROM refresh_tokens WHERE tenant_id=$1`},
 		{"video_wall_presets", `SELECT count(*) FROM video_wall_presets WHERE tenant_id=$1`, `DELETE FROM video_wall_presets WHERE tenant_id=$1`},
+		{"recording_segments", `SELECT count(*) FROM recording_segments WHERE tenant_id=$1`, `DELETE FROM recording_segments WHERE tenant_id=$1`},
 		{"patrol_executions", `SELECT count(*) FROM patrol_executions WHERE tenant_id=$1`, `DELETE FROM patrol_executions WHERE tenant_id=$1`},
 		{"patrol_schedules", `SELECT count(*) FROM patrol_schedules WHERE tenant_id=$1`, `DELETE FROM patrol_schedules WHERE tenant_id=$1`},
 		{"patrol_routes", `SELECT count(*) FROM patrol_routes WHERE tenant_id=$1`, `DELETE FROM patrol_routes WHERE tenant_id=$1`},
@@ -308,11 +309,11 @@ func (p *Postgres) CreateCamera(ctx context.Context, camera model.Camera) error 
 		calibration = raw
 	}
 	_, err := p.pool.Exec(ctx, `
-        INSERT INTO cameras (id, code, name, area_id, x, y, z, heading, fov_h, fov_v, range_m, status, stream_url, calibration, updated_at, tenant_id, source_url, source_protocol)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+        INSERT INTO cameras (id, code, name, area_id, x, y, z, heading, fov_h, fov_v, range_m, status, stream_url, calibration, updated_at, tenant_id, source_url, source_protocol, record_enabled)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
 		camera.ID, camera.Code, camera.Name, camera.AreaID, camera.X, camera.Y, camera.Z, camera.Heading,
 		camera.FovH, camera.FovV, camera.RangeM, camera.Status, camera.StreamURL, calibration, camera.UpdatedAt, tenantOf(ctx),
-		camera.SourceURL, camera.SourceProtocol)
+		camera.SourceURL, camera.SourceProtocol, camera.RecordEnabled)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -355,9 +356,9 @@ func (p *Postgres) UpdateCamera(ctx context.Context, id string, patch model.Came
 	applyPatch(&current, patch)
 	_, err = p.pool.Exec(ctx, `
         UPDATE cameras SET status=$2, x=$3, y=$4, z=$5, heading=$6, stream_url=$8,
-            source_url=$9, source_protocol=$10, updated_at=now()
+            source_url=$9, source_protocol=$10, record_enabled=$11, updated_at=now()
         WHERE id=$1 AND tenant_id=$7`, id, current.Status, current.X, current.Y, current.Z, current.Heading,
-		tenantOf(ctx), current.StreamURL, current.SourceURL, current.SourceProtocol)
+		tenantOf(ctx), current.StreamURL, current.SourceURL, current.SourceProtocol, current.RecordEnabled)
 	if err != nil {
 		return model.Camera{}, err
 	}
@@ -726,7 +727,7 @@ func (p *Postgres) Counts(ctx context.Context) (model.Counts, error) {
 	return counts, err
 }
 
-const cameraSelect = `SELECT id, code, name, area_id, x, y, z, heading, fov_h, fov_v, range_m, status, stream_url, calibration, updated_at, tenant_id, source_url, source_protocol FROM cameras`
+const cameraSelect = `SELECT id, code, name, area_id, x, y, z, heading, fov_h, fov_v, range_m, status, stream_url, calibration, updated_at, tenant_id, source_url, source_protocol, record_enabled FROM cameras`
 
 const eventSelect = `SELECT id, camera_id, camera_code, camera_name, type, severity, confidence,
                             x, y, z, occurred_at, status, closed_at, escalated_at, re_escalated_at, payload, tenant_id FROM events`
@@ -740,7 +741,8 @@ func scanCamera(row rowScanner) (model.Camera, error) {
 	var calibration []byte
 	err := row.Scan(&camera.ID, &camera.Code, &camera.Name, &camera.AreaID, &camera.X, &camera.Y, &camera.Z,
 		&camera.Heading, &camera.FovH, &camera.FovV, &camera.RangeM, &camera.Status, &camera.StreamURL,
-		&calibration, &camera.UpdatedAt, &camera.TenantID, &camera.SourceURL, &camera.SourceProtocol)
+		&calibration, &camera.UpdatedAt, &camera.TenantID, &camera.SourceURL, &camera.SourceProtocol,
+		&camera.RecordEnabled)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return model.Camera{}, model.ErrNotFound
@@ -2003,4 +2005,109 @@ func (p *Postgres) DeleteVideoWallPreset(ctx context.Context, id string) (bool, 
 		return false, err
 	}
 	return tag.RowsAffected() > 0, nil
+}
+
+// ---- P55.0: recording segments ---------------------------------------------
+
+const recordingSegmentSelect = `SELECT id, camera_id, camera_code, file_name, started_at, ended_at, duration_seconds, size_bytes, created_at, tenant_id FROM recording_segments`
+
+func scanRecordingSegment(row rowScanner) (model.RecordingSegment, error) {
+	var seg model.RecordingSegment
+	err := row.Scan(&seg.ID, &seg.CameraID, &seg.CameraCode, &seg.FileName, &seg.StartedAt, &seg.EndedAt,
+		&seg.DurationSeconds, &seg.SizeBytes, &seg.CreatedAt, &seg.TenantID)
+	if err != nil {
+		return model.RecordingSegment{}, err
+	}
+	return seg, nil
+}
+
+// ListRecordingSegments returns segments overlapping [From, To), oldest first.
+func (p *Postgres) ListRecordingSegments(ctx context.Context, filter RecordingFilter) ([]model.RecordingSegment, error) {
+	query := recordingSegmentSelect + ` WHERE tenant_id=$1`
+	args := []any{tenantOf(ctx)}
+	if filter.CameraID != "" {
+		args = append(args, filter.CameraID)
+		query += fmt.Sprintf(` AND camera_id=$%d`, len(args))
+	}
+	if !filter.From.IsZero() {
+		args = append(args, filter.From)
+		query += fmt.Sprintf(` AND ended_at >= $%d`, len(args))
+	}
+	if !filter.To.IsZero() {
+		args = append(args, filter.To)
+		query += fmt.Sprintf(` AND started_at < $%d`, len(args))
+	}
+	query += ` ORDER BY started_at, id`
+	rows, err := p.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]model.RecordingSegment, 0, 32)
+	for rows.Next() {
+		seg, scanErr := scanRecordingSegment(rows)
+		if scanErr != nil {
+			return nil, scanErr
+		}
+		out = append(out, seg)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if filter.Limit > 0 && len(out) > filter.Limit {
+		out = out[len(out)-filter.Limit:]
+	}
+	return out, nil
+}
+
+// AddRecordingSegment inserts a segment; a duplicate (tenant, file_name) is ignored.
+func (p *Postgres) AddRecordingSegment(ctx context.Context, segment model.RecordingSegment) (bool, error) {
+	tag, err := p.pool.Exec(ctx, `
+        INSERT INTO recording_segments (id, tenant_id, camera_id, camera_code, file_name, started_at, ended_at, duration_seconds, size_bytes, created_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+        ON CONFLICT (tenant_id, file_name) DO NOTHING`,
+		segment.ID, tenantOf(ctx), segment.CameraID, segment.CameraCode, segment.FileName,
+		segment.StartedAt, segment.EndedAt, segment.DurationSeconds, segment.SizeBytes, segment.CreatedAt)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+// DeleteRecordingSegment removes one tenant segment.
+func (p *Postgres) DeleteRecordingSegment(ctx context.Context, id string) (bool, error) {
+	tag, err := p.pool.Exec(ctx, `DELETE FROM recording_segments WHERE id=$1 AND tenant_id=$2`, id, tenantOf(ctx))
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+// DeleteRecordingSegmentsBefore removes every tenant segment that ended before
+// the cutoff and returns the removed rows so the caller can delete their files.
+func (p *Postgres) DeleteRecordingSegmentsBefore(ctx context.Context, before time.Time) ([]model.RecordingSegment, error) {
+	rows, err := p.pool.Query(ctx, recordingSegmentSelect+` WHERE tenant_id=$1 AND ended_at < $2 ORDER BY started_at`, tenantOf(ctx), before)
+	if err != nil {
+		return nil, err
+	}
+	removed := make([]model.RecordingSegment, 0, 8)
+	for rows.Next() {
+		seg, scanErr := scanRecordingSegment(rows)
+		if scanErr != nil {
+			rows.Close()
+			return nil, scanErr
+		}
+		removed = append(removed, seg)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+	if len(removed) > 0 {
+		if _, err := p.pool.Exec(ctx, `DELETE FROM recording_segments WHERE tenant_id=$1 AND ended_at < $2`, tenantOf(ctx), before); err != nil {
+			return nil, err
+		}
+	}
+	return removed, nil
 }

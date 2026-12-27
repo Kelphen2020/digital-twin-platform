@@ -14,6 +14,7 @@ import {
 import { useAuthStore } from '../store/auth'
 import { useTwinStore } from '../store/twin'
 import type { OrderPriority } from '../types'
+import RecordingPlayer from './RecordingPlayer.vue'
 
 const {
   state,
@@ -27,6 +28,14 @@ const {
   selectEvent,
 } = useTwinStore()
 const { can } = useAuthStore()
+
+const showReplay = ref(false)
+watch(
+  () => selectedEvent.value?.id,
+  () => {
+    showReplay.value = false
+  },
+)
 
 type FormMode = 'idle' | 'close' | 'dispatch' | 'order'
 
@@ -205,6 +214,7 @@ function closePanel(): void {
           {{ isClosed ? '已关闭' : '关闭事件' }}
         </button>
         <button class="primary-btn" :disabled="!canDispatch" :title="disabledReason" @click="startDispatch">派单</button>
+        <button class="secondary-btn" title="查看告警前后录像" @click="showReplay = true">录像回放</button>
       </div>
 
       <button
@@ -291,4 +301,15 @@ function closePanel(): void {
       </div>
     </div>
   </aside>
+
+  <RecordingPlayer
+    v-if="event && showReplay"
+    :camera-id="event.camera_id"
+    :camera-code="event.camera_code"
+    :event-id="event.id"
+    :event-at="event.occurred_at"
+    :before-seconds="10"
+    :after-seconds="30"
+    @close="showReplay = false"
+  />
 </template>

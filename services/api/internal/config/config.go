@@ -53,6 +53,10 @@ type Config struct {
 	MediaLegacyHLS              string
 	FFmpegBin                   string
 	FFprobeBin                  string
+	RecordingsDir               string
+	RecordingSegmentSeconds     int
+	RecordingRetentionHours     int
+	RecordingIndexSeconds       int
 	OverviewCacheSeconds        int
 	ExportPresignSeconds        int
 	ExportDownloadTokenSeconds  int
@@ -107,6 +111,10 @@ func Load() Config {
 		MediaLegacyHLS:              env("MEDIA_LEGACY_HLS", "../../apps/web/public/hls"),
 		FFmpegBin:                   env("FFMPEG_BIN", "ffmpeg"),
 		FFprobeBin:                  env("FFPROBE_BIN", "ffprobe"),
+		RecordingsDir:               env("RECORDINGS_DIR", "data/recordings"),
+		RecordingSegmentSeconds:     envInt("RECORDING_SEGMENT_SECONDS", 60),
+		RecordingRetentionHours:     envInt("RECORDING_RETENTION_HOURS", 72),
+		RecordingIndexSeconds:       envInt("RECORDING_INDEX_SECONDS", 10),
 		OverviewCacheSeconds:        envInt("OVERVIEW_CACHE_SECONDS", 5),
 		ExportPresignSeconds:        envInt("EXPORT_PRESIGN_SECONDS", 600),
 		ExportDownloadTokenSeconds:  envInt("EXPORT_DOWNLOAD_TOKEN_SECONDS", 300),

@@ -23,6 +23,7 @@ import (
 	"digital-twin-platform/api/internal/metrics"
 	"digital-twin-platform/api/internal/model"
 	"digital-twin-platform/api/internal/realtime"
+	"digital-twin-platform/api/internal/recording"
 	"digital-twin-platform/api/internal/rules"
 	"digital-twin-platform/api/internal/store"
 )
@@ -141,6 +142,24 @@ func run() error {
 		log.Printf("api: media gateway ready (ffmpeg=%s, hls root=%s)", cfg.FFmpegBin, filepath.Join(cfg.MediaDir, "hls"))
 	} else {
 		log.Printf("api: ffmpeg not found (%s); media gateway disabled, source config can still be saved", cfg.FFmpegBin)
+	}
+
+	// P55: ffmpeg segment recorder + recording index/purge loop.
+	recorder := recording.New(recording.Config{
+		FFmpeg:         cfg.FFmpegBin,
+		FFprobe:        cfg.FFprobeBin,
+		Dir:            cfg.RecordingsDir,
+		SegmentSeconds: cfg.RecordingSegmentSeconds,
+	})
+	server.SetRecording(recorder, time.Duration(cfg.RecordingRetentionHours)*time.Hour,
+		time.Duration(cfg.RecordingIndexSeconds)*time.Second)
+	defer recorder.Close()
+	if recorder.Available() {
+		server.StartRecording(ctx)
+		log.Printf("api: recording ready (segment=%ds, retention=%dh, dir=%s)",
+			cfg.RecordingSegmentSeconds, cfg.RecordingRetentionHours, cfg.RecordingsDir)
+	} else {
+		log.Printf("api: ffmpeg not found (%s); recording disabled", cfg.FFmpegBin)
 	}
 
 	server.LoadSettings(ctx)

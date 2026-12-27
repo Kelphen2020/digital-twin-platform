@@ -19,6 +19,7 @@ import {
   fetchTracks,
   restartCameraSource as requestRestartCameraSource,
   saveCalibration as requestSaveCalibration,
+  setCameraRecording as requestSetCameraRecording,
   setCameraSource as requestSetCameraSource,
   solveCalibration as requestSolveCalibration,
   updateCamera as requestUpdateCamera,
@@ -406,6 +407,28 @@ async function restartCameraSource(cameraId: string): Promise<boolean> {
   } catch (error) {
     pushToast(apiErrorMessage(error), 'error')
     return false
+  }
+}
+
+// ---------------- P55：相机录像开关 ----------------
+
+/** PUT /api/cameras/{id}/recording：开启/关闭分段录像，返回是否成功与告警。 */
+async function setCameraRecording(
+  cameraId: string,
+  enabled: boolean,
+): Promise<{ ok: boolean; warning?: string }> {
+  try {
+    const result = await requestSetCameraRecording(cameraId, enabled)
+    applyCameraUpdate(result.camera)
+    if (result.warning) {
+      pushToast(`录像开关已保存（${result.warning}）`, 'warning')
+    } else {
+      pushToast(enabled ? '已开启录像' : '已关闭录像', 'success')
+    }
+    return { ok: true, warning: result.warning }
+  } catch (error) {
+    pushToast(apiErrorMessage(error), 'error')
+    return { ok: false }
   }
 }
 
@@ -1006,6 +1029,7 @@ export function useTwinStore() {
     updateCameraSource,
     clearCameraSource,
     restartCameraSource,
+    setCameraRecording,
     loadOrders,
     createOrderFromEvent,
     updateOrderFields,

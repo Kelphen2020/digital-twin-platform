@@ -18,6 +18,8 @@ export default defineConfig(({ mode }) => {
     '/ws': { target: proxyTarget, changeOrigin: true, ws: true },
     // P53: HLS 由 API 媒体网关/演示流提供（/hls/<cameraID>/index.m3u8、/hls/test.m3u8）
     '/hls': { target: proxyTarget, changeOrigin: true },
+    // P55: 录像 MP4 分段由 API 提供（/recordings/<cameraID>/<ts>.mp4，支持 Range）
+    '/recordings': { target: proxyTarget, changeOrigin: true },
   }
 
   return {

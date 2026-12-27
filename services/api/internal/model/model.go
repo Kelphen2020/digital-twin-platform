@@ -96,9 +96,11 @@ type Camera struct {
 	Calibration *Calibration `json:"calibration"`
 	// SourceURL / SourceProtocol describe the upstream input the media gateway
 	// pulls and republishes as HLS (P53.0). Empty means no gateway source.
-	SourceURL      string    `json:"source_url"`
-	SourceProtocol string    `json:"source_protocol"`
-	UpdatedAt      time.Time `json:"updated_at"`
+	SourceURL      string `json:"source_url"`
+	SourceProtocol string `json:"source_protocol"`
+	// RecordEnabled turns on ffmpeg segment recording for this camera (P55.0).
+	RecordEnabled bool      `json:"record_enabled"`
+	UpdatedAt     time.Time `json:"updated_at"`
 }
 
 // CameraPatch carries the mutable camera fields of PATCH /api/cameras/{id}.
@@ -112,6 +114,7 @@ type CameraPatch struct {
 	StreamURL      *string `json:"stream_url,omitempty"`
 	SourceURL      *string `json:"source_url,omitempty"`
 	SourceProtocol *string `json:"source_protocol,omitempty"`
+	RecordEnabled  *bool   `json:"record_enabled,omitempty"`
 }
 
 // Area is a site zone. The polygon is a closed ring of ENU points.
@@ -597,4 +600,20 @@ type VideoWallPreset struct {
 	AutoRotate   bool      `json:"auto_rotate"`
 	CreatedAt    time.Time `json:"created_at"`
 	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+// RecordingSegment is one finalized MP4 recording segment produced by the
+// per-camera ffmpeg recorder (P55.0). FileName is relative to the recordings
+// directory ("<cameraID>/<UTC timestamp>.mp4").
+type RecordingSegment struct {
+	TenantID        string    `json:"tenant_id"`
+	ID              string    `json:"id"`
+	CameraID        string    `json:"camera_id"`
+	CameraCode      string    `json:"camera_code"`
+	FileName        string    `json:"file_name"`
+	StartedAt       time.Time `json:"started_at"`
+	EndedAt         time.Time `json:"ended_at"`
+	DurationSeconds float64   `json:"duration_seconds"`
+	SizeBytes       int64     `json:"size_bytes"`
+	CreatedAt       time.Time `json:"created_at"`
 }

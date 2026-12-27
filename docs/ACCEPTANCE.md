@@ -2065,3 +2065,29 @@ SKIP  smoke (postgres)  (--quick)
 - 轮巡计时客户端本地；多屏不同步；无服务端大屏会话。
 - 16 分屏同时解码压力大，未做子码流/按页暂停。
 - 大屏是页内覆盖层，未接拼接屏/上墙协议。
+
+---
+
+# P55.0 验收记录（2026-12-27 深夜）
+
+## 200. 录像与回放
+
+| 项 | 说明 | 证据 |
+|---|---|---|
+| 录制开关 | `cameras.record_enabled` + `PUT /api/cameras/{id}/recording`；无源 400 `source_required` | `TestRecordingToggleAndStatus` |
+| 分段录制 | `internal/recording`：ffmpeg `-f segment` → `data/recordings/<cam>/<UTC>.mp4`；失败退避重启；`restarts` | 真实 ffmpeg 实测写入并索引 |
+| 自动索引 | 10s 循环扫描（`RECORDING_INDEX_SECONDS`），ffprobe 取时长，跳过未写完文件；`UNIQUE(tenant,file)` 幂等 | 14s 内索引 5 段（4.0s，~255KB） |
+| 录像列表 API | `GET /api/recordings`（相机/时间窗/limit；默认 24h、limit 200） | 实测 + `TestRecordingsListAndReplay` |
+| 事件回放 | `GET /api/events/{id}/replay`（前 10 / 后 30；偏移、窗口、夹取） | 实测 11 段、offset 3.25s；单元测试覆盖 offset=15 |
+| 文件服务 | `GET /recordings/...` 支持 Range；路径穿越防护 | 200 video/mp4；`TestRecordingsFileServing`（206/404） |
+| 保留清理 | 默认 72h；自动 + `POST /api/recordings/purge`（admin） | `TestRecordingsPurge` |
+| 前端 | 相机详情录像开关 + 记录状态；事件详情「录像回放」；时间轴/分段/倍速/逐帧/自动续播 | 浏览器 E2E + `docs/screenshots/p55-event-replay.png`、`p55-recording-browser.png` |
+| **修复的缺陷 1** | Vite/Nginx 未反代 `/recordings` → `<video>` 收到 HTML，解码报错 | 补代理后 readyState=4 正常播放 |
+| **修复的缺陷 2** | `before=9999` 回退默认而不是夹取 120 | 已改为夹取；测试断言 120 |
+| 端到端（真实 ffmpeg） | 开录像 → 分段 → 索引 → 列表/回放/文件 → 关闭录像 | `TestRecordingEndToEndLive` PASS |
+| 无 ffmpeg 降级 | 保存开关 + warning；状态 idle；测试全通过 | CI 模拟：覆盖率 **63.4%**（门禁 62%） |
+| 回归 | `go test ./...`、`golangci-lint`、`pnpm typecheck/lint/build`、`make smoke` | ✅ 263/263 |
+
+## 201. 已知限制（P55.0）
+
+见 `docs/API_P55.md` §7：转码录制 CPU 成本、网关/录制各拉一路、逐段续播非无缝、25fps 近似逐帧、无磁盘配额、`/recordings/` 未鉴权、不联动 NVR/GB28181。

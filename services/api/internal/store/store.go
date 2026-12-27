@@ -123,6 +123,11 @@ type Store interface {
 	// ImportEvents restores previously archived events, skipping rows whose
 	// (id, occurred_at) already exists (P52.0).
 	ImportEvents(ctx context.Context, tenantID string, events []model.Event) (imported, skipped int64, err error)
+	// Recording segments: indexed MP4 files for playback/replay (P55.0).
+	ListRecordingSegments(ctx context.Context, filter RecordingFilter) ([]model.RecordingSegment, error)
+	AddRecordingSegment(ctx context.Context, segment model.RecordingSegment) (bool, error)
+	DeleteRecordingSegment(ctx context.Context, id string) (bool, error)
+	DeleteRecordingSegmentsBefore(ctx context.Context, before time.Time) ([]model.RecordingSegment, error)
 	// Video-wall presets: saved split-screen layouts and rotation tours (P54.0).
 	ListVideoWallPresets(ctx context.Context) ([]model.VideoWallPreset, error)
 	GetVideoWallPreset(ctx context.Context, id string) (model.VideoWallPreset, bool, error)
@@ -158,6 +163,7 @@ type memoryState struct {
 	duty          []model.DutyGroup
 	tracks        []model.TrackPoint
 	videoWalls    map[string]model.VideoWallPreset
+	recordings    map[string]model.RecordingSegment
 }
 
 // Memory is the in-memory Store used without a database.
@@ -210,6 +216,7 @@ func newMemoryState() *memoryState {
 		schedules:     make(map[string]model.PatrolSchedule),
 		executions:    make(map[string]model.PatrolExecution),
 		videoWalls:    make(map[string]model.VideoWallPreset),
+		recordings:    make(map[string]model.RecordingSegment),
 	}
 }
 
@@ -1686,6 +1693,9 @@ func applyPatch(camera *model.Camera, patch model.CameraPatch) {
 	if patch.SourceProtocol != nil {
 		camera.SourceProtocol = *patch.SourceProtocol
 	}
+	if patch.RecordEnabled != nil {
+		camera.RecordEnabled = *patch.RecordEnabled
+	}
 }
 
 // SortCamerasByCode is a helper for deterministic seeding and tests.
@@ -1776,4 +1786,104 @@ func (m *Memory) DeleteVideoWallPreset(ctx context.Context, id string) (bool, er
 	}
 	delete(state.videoWalls, id)
 	return true, nil
+}
+
+// ---- P55.0: recording segments ---------------------------------------------
+
+// RecordingFilter narrows a recording segment listing. Zero times are ignored.
+type RecordingFilter struct {
+	CameraID string
+	From     time.Time
+	To       time.Time
+	// Limit keeps only the most recent N segments (0 = no limit).
+	Limit int
+}
+
+// ListRecordingSegments returns segments overlapping [From, To), oldest first.
+func (m *Memory) ListRecordingSegments(ctx context.Context, filter RecordingFilter) ([]model.RecordingSegment, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return []model.RecordingSegment{}, nil
+	}
+	tenant := tenantOf(ctx)
+	out := make([]model.RecordingSegment, 0, 32)
+	for _, seg := range state.recordings {
+		if seg.TenantID != tenant {
+			continue
+		}
+		if filter.CameraID != "" && seg.CameraID != filter.CameraID {
+			continue
+		}
+		if !filter.From.IsZero() && seg.EndedAt.Before(filter.From) {
+			continue
+		}
+		if !filter.To.IsZero() && !seg.StartedAt.Before(filter.To) {
+			continue
+		}
+		out = append(out, seg)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].StartedAt.Equal(out[j].StartedAt) {
+			return out[i].ID < out[j].ID
+		}
+		return out[i].StartedAt.Before(out[j].StartedAt)
+	})
+	if filter.Limit > 0 && len(out) > filter.Limit {
+		out = out[len(out)-filter.Limit:]
+	}
+	return out, nil
+}
+
+// AddRecordingSegment inserts a segment; duplicate (tenant, file_name) is ignored.
+func (m *Memory) AddRecordingSegment(ctx context.Context, segment model.RecordingSegment) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, true)
+	segment.TenantID = tenantOf(ctx)
+	for _, existing := range state.recordings {
+		if existing.TenantID == segment.TenantID && existing.FileName == segment.FileName {
+			return false, nil
+		}
+	}
+	state.recordings[segment.ID] = segment
+	return true, nil
+}
+
+// DeleteRecordingSegment removes one tenant segment.
+func (m *Memory) DeleteRecordingSegment(ctx context.Context, id string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return false, nil
+	}
+	segment, ok := state.recordings[id]
+	if !ok || segment.TenantID != tenantOf(ctx) {
+		return false, nil
+	}
+	delete(state.recordings, id)
+	return true, nil
+}
+
+// DeleteRecordingSegmentsBefore removes every tenant segment that ended before
+// the cutoff and returns the removed rows (so the caller can delete their files).
+func (m *Memory) DeleteRecordingSegmentsBefore(ctx context.Context, before time.Time) ([]model.RecordingSegment, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return nil, nil
+	}
+	tenant := tenantOf(ctx)
+	removed := make([]model.RecordingSegment, 0, 8)
+	for id, segment := range state.recordings {
+		if segment.TenantID == tenant && segment.EndedAt.Before(before) {
+			removed = append(removed, segment)
+			delete(state.recordings, id)
+		}
+	}
+	sort.Slice(removed, func(i, j int) bool { return removed[i].StartedAt.Before(removed[j].StartedAt) })
+	return removed, nil
 }

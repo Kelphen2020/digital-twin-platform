@@ -448,6 +448,57 @@ export async function deleteVideoWallPreset(id: string): Promise<{ ok: boolean }
   return requestJson(`/api/video-wall/presets/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
 
+// ---------------- P55：录像与回放 ----------------
+
+/** 录像文件的可播放 URL（逐段编码路径，保留 /）。 */
+export function recordingFileUrl(fileName: string): string {
+  return '/recordings/' + fileName.split('/').map((part) => encodeURIComponent(part)).join('/')
+}
+
+/** GET /api/recordings?camera_id=&from=&to=&limit= */
+export async function fetchRecordings(query: {
+  cameraId?: string
+  from?: string
+  to?: string
+  limit?: number
+}): Promise<import('./types').RecordingListResponse> {
+  const params = new URLSearchParams()
+  if (query.cameraId) params.set('camera_id', query.cameraId)
+  if (query.from) params.set('from', query.from)
+  if (query.to) params.set('to', query.to)
+  if (query.limit) params.set('limit', String(query.limit))
+  const suffix = params.toString() ? `?${params.toString()}` : ''
+  return requestJson<import('./types').RecordingListResponse>(`/api/recordings${suffix}`)
+}
+
+/** GET /api/events/{id}/replay — 事件前后 N 秒录像窗口。 */
+export async function fetchEventReplay(
+  eventId: string,
+  beforeSeconds = 10,
+  afterSeconds = 30,
+): Promise<import('./types').EventReplayResponse> {
+  return requestJson<import('./types').EventReplayResponse>(
+    `/api/events/${encodeURIComponent(eventId)}/replay?before=${beforeSeconds}&after=${afterSeconds}`,
+  )
+}
+
+/** PUT /api/cameras/{id}/recording — 开启/关闭该相机录像。 */
+export async function setCameraRecording(
+  cameraId: string,
+  enabled: boolean,
+): Promise<{ camera: Camera; recording: import('./types').RecordingStatusItem; ffmpeg_available: boolean; warning?: string }> {
+  return requestJson(`/api/cameras/${encodeURIComponent(cameraId)}/recording`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }),
+  })
+}
+
+/** GET /api/recordings/status — 各相机录像状态。 */
+export async function fetchRecordingStatus(): Promise<import('./types').RecordingStatusResponse> {
+  return requestJson<import('./types').RecordingStatusResponse>('/api/recordings/status')
+}
+
 /** GET /api/events?limit=N → 按发生时间倒序的事件列表。 */
 export async function fetchEvents(limit = 100): Promise<EventListResponse> {
   const data = await requestJson<EventListResponse>(`/api/events?limit=${limit}`)

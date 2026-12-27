@@ -9,6 +9,7 @@ import type { CameraSourceProtocol, CameraStatus, MediaProbeResult, MediaStatusI
 import CalibrationDialog from './CalibrationDialog.vue'
 import CameraRulesPanel from './CameraRulesPanel.vue'
 import CameraVideo from './CameraVideo.vue'
+import RecordingPlayer from './RecordingPlayer.vue'
 
 const {
   selectedCamera,
@@ -18,6 +19,7 @@ const {
   updateCameraSource,
   clearCameraSource,
   restartCameraSource,
+  setCameraRecording,
 } = useTwinStore()
 const { state: authState, can, isCameraOutOfScope } = useAuthStore()
 
@@ -30,6 +32,8 @@ const sourceProtocol = ref<CameraSourceProtocol>('rtsp')
 const sourceUrl = ref('')
 const savingSource = ref(false)
 const sourceError = ref('')
+const recordingSaving = ref(false)
+const showRecording = ref(false)
 const probing = ref(false)
 const probeResult = ref<MediaProbeResult | null>(null)
 const mediaItem = ref<MediaStatusItem | null>(null)
@@ -97,6 +101,18 @@ async function waitForMediaAndRefresh(attempts = 16): Promise<void> {
     if (state === 'live' || state === 'error') break
   }
   playerEpoch.value += 1
+}
+
+async function toggleRecording(): Promise<void> {
+  const camera = selectedCamera.value
+  if (!camera) return
+  recordingSaving.value = true
+  try {
+    const result = await setCameraRecording(camera.id, !camera.record_enabled)
+    if (result.ok) void loadMediaStatus()
+  } finally {
+    recordingSaving.value = false
+  }
 }
 
 async function probeSource(): Promise<void> {
@@ -228,6 +244,7 @@ watch(
   () => {
     showCalibration.value = false
     showRules.value = false
+    showRecording.value = false
   },
 )
 
@@ -259,6 +276,7 @@ async function saveCameraInfo(): Promise<void> {
     <header class="panel-head">
       <h2>相机详情</h2>
       <div v-if="selectedCamera" class="panel-head-actions">
+        <button class="ghost-btn" @click="showRecording = true">录像</button>
         <button class="ghost-btn" @click="focusCamera(selectedCamera.id)">定位</button>
         <button class="ghost-btn" @click="clearSelection">取消选择</button>
       </div>
@@ -401,6 +419,23 @@ async function saveCameraInfo(): Promise<void> {
           <span v-if="mediaItem && mediaItem.restarts > 0" class="source-restarts">· 已重启 {{ mediaItem.restarts }} 次</span>
           <span v-if="ffmpegAvailable === false" class="form-warn">· 本机未检测到 ffmpeg，保存后不会出流</span>
         </div>
+        <div class="source-status rec-toggle-row">
+          <span>录像：</span>
+          <span
+            class="source-state"
+            :class="mediaItem?.recording_state === 'recording' ? 'source-state-live' : (mediaItem?.recording_state === 'error' ? 'source-state-error' : '')"
+          >
+            {{ mediaItem?.recording_state === 'recording' ? '录制中' : (mediaItem?.recording_state === 'error' ? '录像异常' : (mediaItem?.record_enabled ? '等待出流' : '未启用')) }}
+          </span>
+          <button
+            class="ghost-btn"
+            :disabled="recordingSaving || !mediaItem?.protocol || ffmpegAvailable === false"
+            @click="toggleRecording"
+          >
+            {{ selectedCamera.record_enabled ? '停止录像' : '启用录像' }}
+          </button>
+          <span class="rec-toggle-hint">分段 MP4，自动索引；默认保留 72 小时</span>
+        </div>
         <p v-if="mediaItem?.error" class="form-warn">媒体错误：{{ mediaItem.error }}</p>
         <p v-if="probeResult" class="source-hint">
           <template v-if="probeResult.ok">
@@ -455,5 +490,11 @@ async function saveCameraInfo(): Promise<void> {
     v-if="selectedCamera && showRules"
     :camera="selectedCamera"
     @close="showRules = false"
+  />
+  <RecordingPlayer
+    v-if="selectedCamera && showRecording"
+    :camera-id="selectedCamera.id"
+    :camera-code="selectedCamera.code"
+    @close="showRecording = false"
   />
 </template>

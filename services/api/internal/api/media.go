@@ -63,6 +63,9 @@ type mediaStatusItem struct {
 	Error     string `json:"error,omitempty"`
 	StartedAt string `json:"started_at,omitempty"`
 	UpdatedAt string `json:"updated_at,omitempty"`
+	// P55: recording switch + recorder runtime state for the same camera.
+	RecordEnabled  bool   `json:"record_enabled"`
+	RecordingState string `json:"recording_state"`
 }
 
 // handleMediaStatus is GET /api/media/status: per-camera gateway state merged
@@ -79,12 +82,14 @@ func (s *Server) handleMediaStatus(w http.ResponseWriter, r *http.Request) {
 	items := make([]mediaStatusItem, 0, len(cameras))
 	for _, cam := range cameras {
 		item := mediaStatusItem{
-			CameraID:  cam.ID,
-			Code:      cam.Code,
-			Name:      cam.Name,
-			Protocol:  cam.SourceProtocol,
-			SourceURL: media.RedactURL(cam.SourceURL),
-			State:     media.StateIdle,
+			CameraID:       cam.ID,
+			Code:           cam.Code,
+			Name:           cam.Name,
+			Protocol:       cam.SourceProtocol,
+			SourceURL:      media.RedactURL(cam.SourceURL),
+			State:          media.StateIdle,
+			RecordEnabled:  cam.RecordEnabled,
+			RecordingState: s.recordingStatusFor(cam).State,
 		}
 		if cam.StreamURL != nil {
 			item.StreamURL = *cam.StreamURL
@@ -179,6 +184,8 @@ func (s *Server) handleSetCameraSource(w http.ResponseWriter, r *http.Request) {
 	if s.media != nil && s.media.Available() {
 		s.media.Apply(media.Source{CameraID: camera.ID, Protocol: protocol, URL: url})
 	}
+	// P55: a recording camera follows source changes (or stops if cleared).
+	s.applyRecorder(camera)
 	s.audit(r, "camera.source.set", camera.ID, map[string]any{
 		"protocol": protocol, "source": media.RedactURL(url),
 	})
@@ -217,6 +224,7 @@ func (s *Server) handleDeleteCameraSource(w http.ResponseWriter, r *http.Request
 		s.writeCameraError(w, err)
 		return
 	}
+	s.applyRecorder(camera)
 	s.audit(r, "camera.source.clear", camera.ID, map[string]any{})
 	writeJSON(w, http.StatusOK, map[string]any{"camera": camera, "media": s.mediaStatusFor(camera)})
 }
@@ -241,6 +249,7 @@ func (s *Server) handleRestartCameraSource(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	s.media.Apply(media.Source{CameraID: camera.ID, Protocol: camera.SourceProtocol, URL: camera.SourceURL})
+	s.applyRecorder(camera)
 	s.audit(r, "camera.source.restart", camera.ID, map[string]any{"protocol": camera.SourceProtocol})
 	writeJSON(w, http.StatusOK, map[string]any{"camera": camera, "media": s.mediaStatusFor(camera)})
 }
@@ -278,12 +287,14 @@ func (s *Server) handleProbeMedia(w http.ResponseWriter, r *http.Request) {
 // mediaStatusFor returns the current status row for one camera.
 func (s *Server) mediaStatusFor(camera model.Camera) mediaStatusItem {
 	item := mediaStatusItem{
-		CameraID:  camera.ID,
-		Code:      camera.Code,
-		Name:      camera.Name,
-		Protocol:  camera.SourceProtocol,
-		SourceURL: media.RedactURL(camera.SourceURL),
-		State:     media.StateIdle,
+		CameraID:       camera.ID,
+		Code:           camera.Code,
+		Name:           camera.Name,
+		Protocol:       camera.SourceProtocol,
+		SourceURL:      media.RedactURL(camera.SourceURL),
+		State:          media.StateIdle,
+		RecordEnabled:  camera.RecordEnabled,
+		RecordingState: s.recordingStatusFor(camera).State,
 	}
 	if camera.StreamURL != nil {
 		item.StreamURL = *camera.StreamURL
