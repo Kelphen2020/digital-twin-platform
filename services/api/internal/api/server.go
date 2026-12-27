@@ -313,6 +313,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/patrol/executions/export", s.handlePatrolExecutionsExport)
 	mux.HandleFunc("DELETE /api/patrol/executions", s.handlePurgePatrolExecutions)
 	mux.HandleFunc("GET /api/site", s.handleSite)
+	mux.HandleFunc("GET /api/scene/config", s.handleSceneConfig)
+	mux.HandleFunc("GET /api/scene/assets", s.handleListSceneAssets)
+	mux.HandleFunc("POST /api/scene/assets", s.handleCreateSceneAsset)
+	mux.HandleFunc("GET /api/scene/assets/{id}", s.handleGetSceneAsset)
+	mux.HandleFunc("POST /api/scene/assets/{id}/apply", s.handleApplySceneAsset)
+	mux.HandleFunc("DELETE /api/scene/assets/{id}", s.handleDeleteSceneAsset)
+	mux.HandleFunc("GET /api/scene/assets/{id}/model.gltf", s.handleSceneAssetModel)
 	mux.HandleFunc("GET /api/bus/status", s.handleBusStatus)
 	mux.HandleFunc("POST /api/bus/replay", s.handleBusReplay)
 	mux.HandleFunc("POST /api/orders", s.handleCreateOrder)
@@ -441,6 +448,13 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 		// P55: recorded MP4 segments are fetched by <video> elements, which cannot
 		// send Authorization headers. Public on the trusted local network, like /hls/.
 		if strings.HasPrefix(path, "/recordings/") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		// P68: imported glTF models are fetched by three.js GLTFLoader, which cannot
+		// send an Authorization header. Public like /models/site.gltf (tenant comes
+		// from the ?tenant= query or defaults to default).
+		if r.Method == http.MethodGet && strings.HasPrefix(path, "/api/scene/assets/") && strings.HasSuffix(path, "/model.gltf") {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -1430,8 +1444,10 @@ func (s *Server) SetIngestGuard(limiter *RateLimiter, maxBodyBytes int64) {
 	s.maxBodyBytes = maxBodyBytes
 }
 
-func (s *Server) handleSite(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, s.site)
+func (s *Server) handleSite(w http.ResponseWriter, r *http.Request) {
+	// P68: applied scene assets are merged into the model list so the existing
+	// GLTFLoader client loads them without further changes.
+	writeJSON(w, http.StatusOK, s.siteWithAssets(r.Context()))
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {

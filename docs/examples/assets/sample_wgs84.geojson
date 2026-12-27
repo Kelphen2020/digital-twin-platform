@@ -1,0 +1,39 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "WGS84 楼",
+        "height": 8
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              120.1551,
+              30.2741
+            ],
+            [
+              120.1553,
+              30.2741
+            ],
+            [
+              120.1553,
+              30.2743
+            ],
+            [
+              120.1551,
+              30.2743
+            ],
+            [
+              120.1551,
+              30.2741
+            ]
+          ]
+        ]
+      }
+    }
+  ]
+}

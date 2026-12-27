@@ -82,6 +82,11 @@ type Store interface {
 	GetScreenTrace(ctx context.Context, code string) (model.ScreenTrace, bool, error)
 	CreateEventVLMReview(ctx context.Context, review model.EventVLMReview) error
 	ListEventVLMReviews(ctx context.Context, eventID string, limit int) ([]model.EventVLMReview, error)
+	CreateSceneAsset(ctx context.Context, asset model.SceneAsset) error
+	GetSceneAsset(ctx context.Context, id string) (model.SceneAsset, bool, error)
+	ListSceneAssets(ctx context.Context) ([]model.SceneAsset, error)
+	UpdateSceneAsset(ctx context.Context, asset model.SceneAsset) (bool, error)
+	DeleteSceneAsset(ctx context.Context, id string) (bool, error)
 	GetCameraRules(ctx context.Context, cameraID string) (model.CameraRules, error)
 	SetCameraRules(ctx context.Context, rules model.CameraRules) (model.CameraRules, error)
 	FindOpenOrderForEvent(ctx context.Context, eventID string) (model.Order, bool, error)
@@ -247,6 +252,7 @@ type memoryState struct {
 	deliveries    []model.IntegrationDelivery
 	screenTraces  map[string]model.ScreenTrace
 	vlmReviews    []model.EventVLMReview
+	sceneAssets   map[string]model.SceneAsset
 }
 
 // Memory is the in-memory Store used without a database.
@@ -306,6 +312,7 @@ func newMemoryState() *memoryState {
 		oauthTokens:   make(map[string]model.OAuthAccessToken),
 		adapters:      make(map[string]model.IntegrationAdapter),
 		screenTraces:  make(map[string]model.ScreenTrace),
+		sceneAssets:   make(map[string]model.SceneAsset),
 		playbooks:     make(map[string]model.Playbook),
 		snapshots:     make(map[string]model.EventSnapshot),
 		maintenance:   make(map[string]model.CameraMaintenance),
@@ -3281,4 +3288,97 @@ func (m *Memory) ListEventVLMReviews(ctx context.Context, eventID string, limit 
 		out = append(out, review)
 	}
 	return out, nil
+}
+
+// ---- P68.0: 3D scene assets -------------------------------------------------
+
+// CreateSceneAsset stores an imported asset (glTF bytes included).
+func (m *Memory) CreateSceneAsset(ctx context.Context, asset model.SceneAsset) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, true)
+	asset.TenantID = tenantOf(ctx)
+	state.sceneAssets[asset.ID] = asset
+	return nil
+}
+
+// GetSceneAsset returns one asset including glTF bytes.
+func (m *Memory) GetSceneAsset(ctx context.Context, id string) (model.SceneAsset, bool, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return model.SceneAsset{}, false, nil
+	}
+	asset, ok := state.sceneAssets[id]
+	if !ok || asset.TenantID != tenantOf(ctx) {
+		return model.SceneAsset{}, false, nil
+	}
+	return asset, true, nil
+}
+
+// ListSceneAssets returns metadata (glTF bytes omitted), newest first.
+func (m *Memory) ListSceneAssets(ctx context.Context) ([]model.SceneAsset, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return []model.SceneAsset{}, nil
+	}
+	tenant := tenantOf(ctx)
+	out := make([]model.SceneAsset, 0, len(state.sceneAssets))
+	for _, asset := range state.sceneAssets {
+		if asset.TenantID != tenant {
+			continue
+		}
+		asset.Gltf = nil
+		out = append(out, asset)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].CreatedAt.Equal(out[j].CreatedAt) {
+			return out[i].ID < out[j].ID
+		}
+		return out[i].CreatedAt.After(out[j].CreatedAt)
+	})
+	return out, nil
+}
+
+// UpdateSceneAsset replaces metadata/applied state while keeping glTF bytes
+// when the caller leaves Gltf empty.
+func (m *Memory) UpdateSceneAsset(ctx context.Context, asset model.SceneAsset) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return false, nil
+	}
+	existing, ok := state.sceneAssets[asset.ID]
+	if !ok || existing.TenantID != tenantOf(ctx) {
+		return false, nil
+	}
+	asset.TenantID = tenantOf(ctx)
+	asset.CreatedAt = existing.CreatedAt
+	asset.CreatedBy = existing.CreatedBy
+	if len(asset.Gltf) == 0 {
+		asset.Gltf = existing.Gltf
+		asset.GltfSizeBytes = existing.GltfSizeBytes
+	}
+	state.sceneAssets[asset.ID] = asset
+	return true, nil
+}
+
+// DeleteSceneAsset removes one asset.
+func (m *Memory) DeleteSceneAsset(ctx context.Context, id string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return false, nil
+	}
+	existing, ok := state.sceneAssets[id]
+	if !ok || existing.TenantID != tenantOf(ctx) {
+		return false, nil
+	}
+	delete(state.sceneAssets, id)
+	return true, nil
 }

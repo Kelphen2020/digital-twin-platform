@@ -103,6 +103,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m py_compile services/simulator/*.py services/inference/*.py scripts/*.py
+      - name: P68 calibration regression cases (shared script + Go test)
+        run: python3 scripts/calibration_validate.py --cases docs/examples/calibration_cases.json --check
       - run: python -m pip install --quiet pillow numpy
       - name: Inference service tests
         run: python -m unittest discover -s services/inference/tests -v

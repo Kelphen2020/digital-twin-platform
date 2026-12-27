@@ -1,0 +1,30 @@
+{
+  "type": "FeatureCollection",
+  "name": "sample-buildings",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": { "name": "A栋", "kind": "building", "height": 18, "levels": 5 },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[-130, -100], [-110, -100], [-110, -70], [-130, -70], [-130, -100]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "B栋", "kind": "building", "height": 18, "levels": 5 },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[-102, -100], [-82, -100], [-82, -70], [-102, -70], [-102, -100]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "C栋", "kind": "building", "height": 10, "levels": 3 },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[-130, -45], [-100, -45], [-100, -20], [-130, -20], [-130, -45]]]
+      }
+    }
+  ]
+}

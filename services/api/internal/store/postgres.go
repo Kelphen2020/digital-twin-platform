@@ -228,6 +228,7 @@ func (p *Postgres) DeleteTenant(ctx context.Context, id string) (map[string]int,
 		{"camera_quality_checks", `SELECT count(*) FROM camera_quality_checks WHERE tenant_id=$1`, `DELETE FROM camera_quality_checks WHERE tenant_id=$1`},
 		{"report_runs", `SELECT count(*) FROM report_runs WHERE tenant_id=$1`, `DELETE FROM report_runs WHERE tenant_id=$1`},
 		{"screen_traces", `SELECT count(*) FROM screen_traces WHERE tenant_id=$1`, `DELETE FROM screen_traces WHERE tenant_id=$1`},
+		{"scene_assets", `SELECT count(*) FROM scene_assets WHERE tenant_id=$1`, `DELETE FROM scene_assets WHERE tenant_id=$1`},
 		{"event_vlm_reviews", `SELECT count(*) FROM event_vlm_reviews WHERE tenant_id=$1`, `DELETE FROM event_vlm_reviews WHERE tenant_id=$1`},
 		{"oauth_access_tokens", `SELECT count(*) FROM oauth_access_tokens WHERE tenant_id=$1`, `DELETE FROM oauth_access_tokens WHERE tenant_id=$1`},
 		{"oauth_clients", `SELECT count(*) FROM oauth_clients WHERE tenant_id=$1`, `DELETE FROM oauth_clients WHERE tenant_id=$1`},
@@ -3544,4 +3545,120 @@ func (p *Postgres) ListEventVLMReviews(ctx context.Context, eventID string, limi
 		out = append(out, review)
 	}
 	return out, rows.Err()
+}
+
+// ---- P68.0: 3D scene assets -------------------------------------------------
+
+const sceneAssetColumns = `id, tenant_id, name, kind, source_format, filename, size_bytes, gltf_size_bytes,
+       object_count, vertex_count, triangle_count, bounds, lod_hints, instancing_hints, metadata,
+       applied, transform, created_by, created_at, updated_at`
+
+func scanSceneAsset(row rowScanner, withGltf bool) (model.SceneAsset, error) {
+	var asset model.SceneAsset
+	var boundsJSON, lodJSON, instancingJSON, metaJSON, transformJSON []byte
+	dest := []any{&asset.ID, &asset.TenantID, &asset.Name, &asset.Kind, &asset.SourceFormat, &asset.Filename,
+		&asset.SizeBytes, &asset.GltfSizeBytes, &asset.ObjectCount, &asset.VertexCount, &asset.TriangleCount,
+		&boundsJSON, &lodJSON, &instancingJSON, &metaJSON, &asset.Applied, &transformJSON,
+		&asset.CreatedBy, &asset.CreatedAt, &asset.UpdatedAt}
+	if withGltf {
+		dest = append(dest, &asset.Gltf)
+	}
+	if err := row.Scan(dest...); err != nil {
+		return model.SceneAsset{}, err
+	}
+	_ = json.Unmarshal(boundsJSON, &asset.Bounds)
+	_ = json.Unmarshal(lodJSON, &asset.LODHints)
+	_ = json.Unmarshal(instancingJSON, &asset.InstancingHints)
+	_ = json.Unmarshal(metaJSON, &asset.Metadata)
+	_ = json.Unmarshal(transformJSON, &asset.Transform)
+	if asset.Transform.Scale == 0 {
+		asset.Transform.Scale = 1
+	}
+	return asset, nil
+}
+
+// CreateSceneAsset stores an imported asset (glTF bytes included).
+func (p *Postgres) CreateSceneAsset(ctx context.Context, asset model.SceneAsset) error {
+	boundsJSON, err := json.Marshal(asset.Bounds)
+	if err != nil {
+		return err
+	}
+	lodJSON, err := json.Marshal(asset.LODHints)
+	if err != nil {
+		return err
+	}
+	instancingJSON, err := json.Marshal(asset.InstancingHints)
+	if err != nil {
+		return err
+	}
+	metaJSON, err := json.Marshal(asset.Metadata)
+	if err != nil {
+		return err
+	}
+	transformJSON, err := json.Marshal(asset.Transform)
+	if err != nil {
+		return err
+	}
+	_, err = p.pool.Exec(ctx, `
+        INSERT INTO scene_assets (id, tenant_id, name, kind, source_format, filename, size_bytes, gltf, gltf_size_bytes,
+            object_count, vertex_count, triangle_count, bounds, lod_hints, instancing_hints, metadata, applied, transform,
+            created_by, created_at, updated_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
+		asset.ID, tenantOf(ctx), asset.Name, asset.Kind, asset.SourceFormat, asset.Filename, asset.SizeBytes, asset.Gltf,
+		asset.GltfSizeBytes, asset.ObjectCount, asset.VertexCount, asset.TriangleCount, boundsJSON, lodJSON, instancingJSON,
+		metaJSON, asset.Applied, transformJSON, asset.CreatedBy, asset.CreatedAt, asset.UpdatedAt)
+	return err
+}
+
+// GetSceneAsset returns one asset including glTF bytes.
+func (p *Postgres) GetSceneAsset(ctx context.Context, id string) (model.SceneAsset, bool, error) {
+	asset, err := scanSceneAsset(p.pool.QueryRow(ctx, `SELECT `+sceneAssetColumns+`, gltf FROM scene_assets WHERE id=$1 AND tenant_id=$2`, id, tenantOf(ctx)), true)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return model.SceneAsset{}, false, nil
+		}
+		return model.SceneAsset{}, false, err
+	}
+	return asset, true, nil
+}
+
+// ListSceneAssets returns metadata (glTF bytes omitted), newest first.
+func (p *Postgres) ListSceneAssets(ctx context.Context) ([]model.SceneAsset, error) {
+	rows, err := p.pool.Query(ctx, `SELECT `+sceneAssetColumns+` FROM scene_assets WHERE tenant_id=$1 ORDER BY created_at DESC, id DESC`, tenantOf(ctx))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]model.SceneAsset, 0, 8)
+	for rows.Next() {
+		asset, scanErr := scanSceneAsset(rows, false)
+		if scanErr != nil {
+			return nil, scanErr
+		}
+		out = append(out, asset)
+	}
+	return out, rows.Err()
+}
+
+// UpdateSceneAsset updates mutable fields (name/kind/applied/transform/updated_at).
+func (p *Postgres) UpdateSceneAsset(ctx context.Context, asset model.SceneAsset) (bool, error) {
+	transformJSON, err := json.Marshal(asset.Transform)
+	if err != nil {
+		return false, err
+	}
+	tag, err := p.pool.Exec(ctx, `UPDATE scene_assets SET name=$2, kind=$3, applied=$4, transform=$5, updated_at=$6 WHERE id=$1 AND tenant_id=$7`,
+		asset.ID, asset.Name, asset.Kind, asset.Applied, transformJSON, asset.UpdatedAt, tenantOf(ctx))
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+// DeleteSceneAsset removes one asset.
+func (p *Postgres) DeleteSceneAsset(ctx context.Context, id string) (bool, error) {
+	tag, err := p.pool.Exec(ctx, `DELETE FROM scene_assets WHERE id=$1 AND tenant_id=$2`, id, tenantOf(ctx))
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
 }

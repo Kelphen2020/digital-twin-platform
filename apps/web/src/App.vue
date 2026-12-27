@@ -22,6 +22,7 @@ import OpsPanel from './components/OpsPanel.vue'
 import ReportsPanel from './components/ReportsPanel.vue'
 import ThirdPartyPanel from './components/ThirdPartyPanel.vue'
 import CompliancePanel from './components/CompliancePanel.vue'
+import SceneAssetsPanel from './components/SceneAssetsPanel.vue'
 import MobileVideoPanel from './components/MobileVideoPanel.vue'
 import WatermarkOverlay from './components/WatermarkOverlay.vue'
 import StatsPanel from './components/StatsPanel.vue'
@@ -87,6 +88,7 @@ const mobileTabs = computed<{ value: SidebarTab; label: string; badge?: number }
     { value: 'mobilevideo', label: '视频预览' },
     { value: 'wall', label: '视频巡逻' },
     { value: 'search', label: '目标检索' },
+    { value: 'assets', label: '三维资产' },
     { value: 'governance', label: '误报治理' },
     { value: 'playbooks', label: '联动预案' },
     { value: 'ops', label: '设备运维' },
@@ -266,6 +268,15 @@ watch(isAuthenticated, (authenticated) => {
           </button>
           <button
             class="sidebar-tab"
+            :class="{ active: state.sidebarTab === 'assets' }"
+            role="tab"
+            :aria-selected="state.sidebarTab === 'assets'"
+            @click="setSidebarTab('assets')"
+          >
+            资产
+          </button>
+          <button
+            class="sidebar-tab"
             :class="{ active: state.sidebarTab === 'ops' }"
             role="tab"
             :aria-selected="state.sidebarTab === 'ops'"
@@ -403,6 +414,7 @@ watch(isAuthenticated, (authenticated) => {
         <MobileVideoPanel v-else-if="state.sidebarTab === 'mobilevideo'" />
         <VideoWallPanel v-else-if="state.sidebarTab === 'wall'" />
         <IntegrationPanel v-else-if="state.sidebarTab === 'integrations'" />
+        <SceneAssetsPanel v-else-if="state.sidebarTab === 'assets'" />
         <GovernancePanel v-else-if="state.sidebarTab === 'governance'" />
         <SearchPanel v-else-if="state.sidebarTab === 'search'" />
         <OpsPanel v-else-if="state.sidebarTab === 'ops'" />

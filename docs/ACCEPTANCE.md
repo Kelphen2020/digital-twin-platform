@@ -2368,3 +2368,22 @@ values-prod 的镜像/域名/alertmanager webhookToken 需替换；MinIO 默认 
 
 见 `docs/API_P67.md` §6：无真实外部 VLM/GPU（仅 httptest 假上游验证协议，未对真实服务端到端）；mock 不做真实视觉理解；配置为进程级 env（改需重启，key 在 env/Secret）；同步调用无异步/流式/重试/缓存/成本计量；
 仅单张快照（≤6MB）、不自动写回事件；历史无清理；viewer 可触发（read 权限）；mock 规则有限（同义词/复杂时间/单字过宽）；外部 VLM 接收快照的个人信息/数据出境/提示注入/供应商管理属外部与后续；意图执行无分页 facets。
+
+---
+
+# P68.0 验收记录（2026-12-28 凌晨）
+
+## 226. 三维资产管线与标定验证
+
+| 项 | 说明 | 证据 |
+|---|---|---|
+| 资产管线 `internal/assets` | GeoJSON（Polygon/MultiPolygon，WGS84 自动→ENU 或本地米，按 height/levels×3.2/default 拉伸）/ OBJ（v/f、相对索引、四边形、o/g 分组）/ 简化 CAD（闭合 LWPOLYLINE/POLYLINE + layer_heights）→ glTF 2.0（内嵌 buffer、POSITION/NORMAL/indices、1 PBR 材质、node.extras）；LOD（3 级距离建议）与实例化（几何签名分组）提示 | `internal/assets/assets_test.go`（glTF 结构/缓冲/索引/法线、样例、WGS84 转换、错误上限）；样例 `docs/examples/assets/` |
+| 存储/场景配置 API | 迁移 032 `scene_assets`（gltf bytea/JSONB hints/bounds/transform）；Store 内存+PG；`POST /api/scene/assets`（multipart/JSON，admin）、`GET` 列表/详情、`GET .../model.gltf`（公开+tenant）、`POST .../apply`（applied/transform）、`DELETE`、`GET /api/scene/config`；`/api/site` 自动合并 applied 资产；审计 import/apply/unapply/delete | `TestSceneAssetPipelineAPI`、`TestPostgresSceneAssets`；实机 4 资产导入、apply 3 个 → `/api/site` 4 models、`/api/scene/config` applied=3 |
+| 三维资产 UI | `SceneAssetsPanel.vue` 侧栏「资产」：multipart 导入表单、场景摘要/约定、资产卡片（统计/包围盒/LOD/实例化/transform/已应用）、查看 glTF、应用/取消、删除；移动抽屉「三维资产」 | 浏览器 E2E：4 卡；UI 应用 DXF → toast/徽章；刷新后 3 个 `model.gltf` 请求、canvas、0 异常；截图 `p68-assets.png`、`p68-assets-list.png`、`p68-scene.png` |
+| 标定验证 | `docs/examples/calibration_cases.json`（clean/noisy/outlier 负向对照/stored-matrix）；`scripts/calibration_validate.py`（DLT 或已存矩阵 → RMSE/Max/P95/阈值/`expect_fail`、`--api` 实机状态、报告、`--check`）；`internal/calib/validation_test.go` 读取同一 cases 回归；实机 solve+PUT CAM-001/002；`docs/CALIBRATION_REPORT.md` | 脚本 PASS 4/4 + live CAM-001 0.0001m/CAM-002 0.1181m PASS；Go 回归 4/4；报告已生成；CAM-001 详情「已标定 · RMSE 0.00 m · 5 点」；CI simulator job 运行 `--check` |
+| 文档/CI | `docs/API_P68.md`、`docs/CALIBRATION_REPORT.md`、样例资产/用例、OPERATIONS §2.15、README/MILESTONES/README_MAP、版本 P68.0；CI 增加标定用例检查 | 文档 + CI |
+| 回归 | go test/lint、pnpm typecheck/lint/build、inference tests、smoke 263、CI 7 job、CI 无 ffmpeg 覆盖率 | 见 CI |
+
+## 227. 已知限制（P68.0）
+
+见 `docs/API_P68.md` §7：导入仅 GeoJSON Polygons/OBJ v-f/简化 DXF（无 STL/IFC/STEP/DWG/glTF 上传）；孔洞忽略/凹多边形扇形近似/单材质无纹理；LOD 与实例化仅建议（未自动切换/实例化）；无减面、无异步任务、无资产版本/配额；glTF bytea 存储；公开 model.gltf（同静态模型信任模型）；transform 仅 API；标定用例合成非实拍、单应平面、阈值启发式、两套 DLT 实现交叉验证、报告手动生成、仅 CAM-001/002 实机标定。

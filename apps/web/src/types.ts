@@ -946,7 +946,7 @@ export interface ReplayFeedItem {
   receivedAt: number
 }
 
-export type SidebarTab = 'events' | 'stats' | 'orders' | 'duty' | 'settings' | 'audit' | 'bus' | 'users' | 'tenant' | 'overview' | 'wall' | 'integrations' | 'governance' | 'playbooks' | 'search' | 'ops' | 'reports' | 'thirdparty' | 'compliance' | 'mobilevideo'
+export type SidebarTab = 'events' | 'stats' | 'orders' | 'duty' | 'settings' | 'audit' | 'bus' | 'users' | 'tenant' | 'overview' | 'wall' | 'integrations' | 'governance' | 'playbooks' | 'search' | 'ops' | 'reports' | 'thirdparty' | 'compliance' | 'mobilevideo' | 'assets'
 
 /** GET /api/tenants/{id}/overview 的响应（P37.0 内嵌运维面板）。 */
 export interface TenantOverview {
@@ -1759,4 +1759,36 @@ export interface AISearchIntentResponse {
   total: number
   items: TwinEvent[]
   warning?: string
+}
+
+
+/** P68：三维场景资产（GeoJSON/OBJ/CAD → glTF + LOD/实例化提示）. */
+export interface SceneAsset {
+  id: string
+  name: string
+  kind: string
+  source_format: string
+  filename?: string
+  size_bytes: number
+  gltf_size_bytes: number
+  object_count: number
+  vertex_count: number
+  triangle_count: number
+  bounds: Record<string, number>
+  lod_hints: Record<string, any>
+  instancing_hints: Record<string, any>
+  metadata?: Record<string, any>
+  applied: boolean
+  transform: { x: number; y: number; z: number; rotation_y: number; scale: number }
+  created_by?: string
+  created_at: string
+  updated_at: string
+}
+
+export interface SceneConfigResponse {
+  site: { name: string; models: Array<{ id: string; name: string; format: string; url: string; transform?: Record<string, number> }>; [key: string]: unknown }
+  assets: SceneAsset[]
+  hints: Array<{ asset_id: string; name: string; applied: boolean; lod_hints: Record<string, any>; instancing_hints: Record<string, any> }>
+  applied_count: number
+  conventions: Record<string, string>
 }

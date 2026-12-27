@@ -285,6 +285,17 @@ python3 services/inference/infer_service.py --api http://127.0.0.1:8080 \
 - 故障排查：`502 vlm_error` → 看 API 日志/上游可达性/模型名/key/超时；JSON 解析失败 → 模型需严格按提示输出 JSON（或换模型）；回退 mock：`VLM_PROVIDER=mock` 或清空 base/model 后重启。
 - 限制见 `docs/API_P67.md` §6（无真实外部 VLM 实测/同步调用/mock 非视觉/仅单快照/无写回/历史无清理/viewer 可触发等）。
 
+### 2.15 三维资产管线与标定验证（P68）
+
+- **资产导入**（管理员，侧栏「资产」或 `POST /api/scene/assets`）：上传 GeoJSON（Polygon/MultiPolygon）/ OBJ（v/f）/ 简化 DXF（闭合 LWPOLYLINE/POLYLINE）；选择 kind、默认高度、CAD 图层高度（JSON）、是否立即应用。
+  服务端转 glTF 2.0（内嵌 buffer）+ LOD/实例化提示并落库 `scene_assets`；返回元数据/对象数/三角形/包围盒/`gltf_url`。样例：`docs/examples/assets/`（`sample_buildings.geojson`、`sample_prop.obj`、`sample_floorplan.dxf`、`sample_wgs84.geojson`）。
+- **应用与场景**：`POST /api/scene/assets/{id}/apply {applied, transform?}`；已应用资产自动合并到 `GET /api/site` models（URL `/api/scene/assets/<id>/model.gltf?tenant=<tenant>`，公开读取供 GLTFLoader）→ **刷新页面**后 3D 场景加载；`GET /api/scene/config` 查看 site+assets+hints+conventions；取消应用/删除即时从 `/api/site` 移除。
+- **LOD/实例化**：响应含 `lod_hints`（L0≤150m full / L1≤450m box_proxy / L2≤1200m bounds_box）与 `instancing_hints`（同几何签名分组）；当前为建议，渲染器仍加载完整几何（后续引擎可切换 InstancedMesh/LOD）。
+- **标定验证**：`python3 scripts/calibration_validate.py --cases docs/examples/calibration_cases.json --out docs/CALIBRATION_REPORT.md [--api http://127.0.0.1:8080 --token "$TOKEN"] --check`；
+  用例含干净/含噪/离群负向对照/已存矩阵；输出 RMSE/Max/P95 与阈值、结论；`--api` 追加实机相机已存标定状态（RMSE/Max/点数/求解时间/PASS/WARN/未标定）。Go 侧 `go test ./internal/calib/ -run TestCalibrationCasesRegression` 用同一 cases 回归；CI 运行脚本 `--check`。
+- 写入标定：`POST /api/calibration/solve {camera_id, points}` → `PUT /api/cameras/{id}/calibration {matrix, rmse, max_residual, points_count}`（既有 P1 API；需 calibration 权限）。实机当前 CAM-001 ≈0.0001m / CAM-002 ≈0.118m（5 点）；其余未标定。
+- 限制：仅上述简化格式；孔洞忽略/凹多边形近似/单材质无纹理；LOD/实例化仅建议未自动；无减面/异步/版本/配额；公开 model URL；transform 仅 API；标定用例合成非实拍、单应平面、阈值启发式、报告手动生成；详见 `docs/API_P68.md` §7。
+
 ### 2.1 多副本产物存储（P44）
 
 默认导出产物写在本地 `EXPORT_DIR`。多副本部署有两种共享方式：

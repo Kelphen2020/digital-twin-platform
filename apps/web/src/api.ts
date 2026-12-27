@@ -644,6 +644,42 @@ export async function applyRulesAdvice(
   })
 }
 
+// ---------------- P68：三维场景资产（GeoJSON/OBJ/CAD → glTF） ----------------
+
+export async function fetchSceneAssets(): Promise<{ items: import('./types').SceneAsset[]; total: number }> {
+  return requestJson('/api/scene/assets')
+}
+
+export async function fetchSceneConfig(): Promise<import('./types').SceneConfigResponse> {
+  return requestJson('/api/scene/config')
+}
+
+/** 以 multipart 上传文件导入资产（file + name/kind/default_height/layer_heights/apply）。 */
+export async function importSceneAsset(form: FormData): Promise<{
+  item: import('./types').SceneAsset
+  gltf_url: string
+  hints: Record<string, unknown>
+}> {
+  const response = await fetchWithAuth('/api/scene/assets', { method: 'POST', body: form })
+  if (!response.ok) throw await parseError(response)
+  return response.json()
+}
+
+export async function applySceneAsset(
+  id: string,
+  payload: { applied: boolean; transform?: { x?: number; y?: number; z?: number; rotation_y?: number; scale?: number } },
+): Promise<{ item: import('./types').SceneAsset; site_models: number }> {
+  return requestJson(`/api/scene/assets/${encodeURIComponent(id)}/apply`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function deleteSceneAsset(id: string): Promise<{ ok: boolean }> {
+  return requestJson(`/api/scene/assets/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
 // ---------------- P67：VLM 复核 / 自然语言检索意图 ----------------
 
 export async function fetchAIStatus(): Promise<import('./types').AIStatusResponse> {

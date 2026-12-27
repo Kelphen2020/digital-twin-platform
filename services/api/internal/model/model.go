@@ -1057,3 +1057,29 @@ type EventVLMReview struct {
 	Actor           string    `json:"actor,omitempty"`
 	CreatedAt       time.Time `json:"created_at"`
 }
+
+// SceneAsset is one imported 3D asset (P68.0): source file → glTF 2.0 bytes +
+// LOD/instancing hints; applied assets are merged into GET /api/site models.
+type SceneAsset struct {
+	TenantID        string             `json:"tenant_id,omitempty"`
+	ID              string             `json:"id"`
+	Name            string             `json:"name"`
+	Kind            string             `json:"kind"`
+	SourceFormat    string             `json:"source_format"`
+	Filename        string             `json:"filename,omitempty"`
+	SizeBytes       int                `json:"size_bytes"`
+	Gltf            []byte             `json:"-"`
+	GltfSizeBytes   int                `json:"gltf_size_bytes"`
+	ObjectCount     int                `json:"object_count"`
+	VertexCount     int                `json:"vertex_count"`
+	TriangleCount   int                `json:"triangle_count"`
+	Bounds          map[string]float64 `json:"bounds"`
+	LODHints        map[string]any     `json:"lod_hints"`
+	InstancingHints map[string]any     `json:"instancing_hints"`
+	Metadata        map[string]any     `json:"metadata,omitempty"`
+	Applied         bool               `json:"applied"`
+	Transform       SiteModelXform     `json:"transform"`
+	CreatedBy       string             `json:"created_by,omitempty"`
+	CreatedAt       time.Time          `json:"created_at"`
+	UpdatedAt       time.Time          `json:"updated_at"`
+}
