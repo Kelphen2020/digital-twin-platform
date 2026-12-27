@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { ROLE_COLORS, ROLE_LABELS, WS_STATE_LABELS, formatArea, formatClock } from '../labels'
+import { ROLE_COLORS, ROLE_LABELS, WS_STATE_LABELS, formatArea, formatClock, formatDateTime } from '../labels'
 import { useAuthStore } from '../store/auth'
 import { useTenantStore } from '../store/tenant'
 import { useTwinStore } from '../store/twin'
 import { framesInWindow, pruneFrameTimes, wsQuality } from '../store/wsQuality'
+import { pushToast } from '../store/ui'
+import { watermarkState } from '../store/watermark'
+import { apiErrorMessage, createScreenTrace } from '../api'
 
 const { state, onlineCameras, toggleTracks, toggleVideoFusion, toggleModelDetails, toggleBaseMap } = useTwinStore()
 const { state: authState, role, logout } = useAuthStore()
@@ -25,6 +28,23 @@ onBeforeUnmount(() => {
 })
 
 const clock = computed(() => formatClock(now.value))
+
+// P64：截屏留痕 — 生成追溯码并写入审计，水印叠加层立即显示该追溯码。
+const tracing = ref(false)
+async function captureTrace(): Promise<void> {
+  if (tracing.value) return
+  tracing.value = true
+  try {
+    const resp = await createScreenTrace({ path: location.pathname, note: '顶栏截屏留痕' })
+    watermarkState.trace = resp.item.code
+    watermarkState.traceText = resp.watermark
+    pushToast(`截屏追溯码：${resp.item.code}（已写入审计 ${formatDateTime(new Date().toISOString())}）`, 'success')
+  } catch (err) {
+    pushToast(apiErrorMessage(err), 'error')
+  } finally {
+    tracing.value = false
+  }
+}
 const cameraSummary = computed(() => `${onlineCameras.value}/${state.cameras.length}`)
 const wsLabel = computed(() => WS_STATE_LABELS[state.wsState])
 const wsTone = computed(() =>
@@ -108,7 +128,7 @@ const tenantName = computed(() => {
       <span class="brand-mark">DT</span>
       <div class="brand-text">
         <h1>{{ state.siteName }}</h1>
-        <p>园区三维安防 · P63.0 运维概览 / 租户治理</p>
+        <p>园区三维安防 · P64.0 运维概览 / 租户治理</p>
       </div>
     </div>
 
@@ -185,6 +205,9 @@ const tenantName = computed(() => {
         <span class="quality-rate">{{ wsRateText }}<em>/s</em></span>
         <span class="quality-reconnect" title="自页面加载以来重连次数">↻{{ wsQuality.reconnectCount }}</span>
       </div>
+      <button class="ghost-btn trace-btn" :disabled="tracing" title="生成截屏追溯码并写入审计（水印显示该追溯码）" @click="captureTrace">
+        {{ tracing ? '留痕中…' : '截屏留痕' }}
+      </button>
       <time class="clock">{{ clock }}</time>
       <div class="tenant-chip" :title="`当前租户：${authState.tenantId ?? 'default'}`">
         租户：{{ tenantName }}

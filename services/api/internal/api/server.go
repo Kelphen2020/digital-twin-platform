@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"log/slog"
 	"math"
 	"net"
 	"net/http"
@@ -101,6 +102,9 @@ type Server struct {
 	trackSequence         atomic.Uint64
 	ingestLimiter         *RateLimiter
 	maxBodyBytes          int64
+	// P64.0 compliance
+	logger     *slog.Logger
+	compliance complianceState
 }
 
 type userContextKey struct{}
@@ -309,6 +313,16 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PATCH /api/orders/{id}", s.handlePatchOrder)
 	mux.HandleFunc("GET /api/audit", s.handleAudit)
 	mux.HandleFunc("GET /api/audit/export", s.handleAuditExport)
+	mux.HandleFunc("GET /api/admin/audit/retention", s.handleGetAuditRetention)
+	mux.HandleFunc("POST /api/admin/audit/retention/run", s.handleRunAuditRetention)
+	mux.HandleFunc("GET /api/settings/watermark", s.handleGetWatermarkSettings)
+	mux.HandleFunc("PUT /api/settings/watermark", s.handlePutWatermarkSettings)
+	mux.HandleFunc("GET /api/settings/masking", s.handleGetMaskingSettings)
+	mux.HandleFunc("PUT /api/settings/masking", s.handlePutMaskingSettings)
+	mux.HandleFunc("POST /api/watermark/traces", s.handleCreateScreenTrace)
+	mux.HandleFunc("GET /api/watermark/traces/{code}", s.handleGetScreenTrace)
+	mux.HandleFunc("GET /api/compliance/overview", s.handleComplianceOverview)
+	mux.HandleFunc("POST /api/alerts/alertmanager", s.handleAlertmanagerWebhook)
 	mux.HandleFunc("GET /api/stats/summary", s.handleStatsSummary)
 	mux.HandleFunc("GET /api/stats/events.csv", s.handleStatsCSV)
 	mux.HandleFunc("POST /api/ingest/detections", s.handleIngest)
@@ -325,7 +339,8 @@ func (s *Server) Handler() http.Handler {
 			"cameras":     count,
 		}}
 	}
-	return cors(securityHeaders(s.authenticate(mux)))
+	handler := s.requestLogging(s.authenticate(mux))
+	return cors(securityHeaders(handler))
 }
 
 // RunStats broadcasts the stats frame every interval until ctx is cancelled.
@@ -377,6 +392,7 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 				return
 			}
 			s.metrics.RecordTenantRequest(tenantID)
+			setRequestLogActor(r, auth.DevUser().Username)
 			ctx = context.WithValue(ctx, userContextKey{}, auth.DevUser())
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
@@ -394,7 +410,7 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 		r = r.WithContext(ctx)
 		path := r.URL.Path
 		switch path {
-		case "/api/health", "/metrics", "/api/auth/login", "/api/auth/refresh", "/api/auth/logout", "/oauth/token":
+		case "/api/health", "/metrics", "/api/auth/login", "/api/auth/refresh", "/api/auth/logout", "/oauth/token", "/api/alerts/alertmanager":
 			next.ServeHTTP(w, r)
 			return
 		case "/api/ingest/detections", "/api/inference/heartbeat":
@@ -445,6 +461,7 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 			writeError(w, http.StatusUnauthorized, "unauthorized", "this session is no longer valid; sign in again")
 			return
 		}
+		setRequestLogActor(r, account.Username)
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userContextKey{}, account)))
 	})
 }
@@ -1590,6 +1607,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
 		return
 	}
+	events = s.maskEventsForRequest(r, events)
 	writeJSON(w, http.StatusOK, map[string]any{"items": events, "total": counts.EventsTotal})
 }
 
@@ -1611,6 +1629,8 @@ func (s *Server) handleGetEvent(w http.ResponseWriter, r *http.Request) {
 	if actions == nil {
 		actions = []model.EventAction{}
 	}
+	masked := s.maskEventsForRequest(r, []model.Event{event})
+	event = masked[0]
 	writeJSON(w, http.StatusOK, map[string]any{"event": event, "actions": actions})
 }
 
@@ -1797,6 +1817,7 @@ func (s *Server) handleAuditExport(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="audit.csv"`)
+	s.applyCSVWatermark(w, r, "export:audit.csv")
 	writer := csv.NewWriter(w)
 	_ = writer.Write([]string{"id", "at", "actor", "action", "resource", "detail"})
 	for _, entry := range entries {
@@ -1824,6 +1845,7 @@ func (s *Server) handleStatsCSV(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="events.csv"`)
+	s.applyCSVWatermark(w, r, "export:events.csv")
 	writer := csv.NewWriter(w)
 	_ = writer.Write([]string{"id", "camera_code", "camera_name", "type", "severity", "confidence", "x", "y", "z", "occurred_at", "status"})
 	for _, event := range events {

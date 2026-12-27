@@ -2277,3 +2277,27 @@ q 为 ILIKE；facets 上限 5000；同行仅同相机/依赖 track_id+世界坐�
 
 见 `docs/API_P63.md` §6：仅 client_credentials/无 OIDC；开放 API 端点有限、无按请求审计/按客户端限流；适配器 secret 明文存储（列表不返回）；
 适配器仅出站 Webhook（无厂商 SDK/入站/自定义模板/持久队列/死信）；自动投递 goroutine 在进程退出可能丢失在途；无投递导出/清理；真实系统对接属外部依赖。
+
+---
+
+# P64.0 验收记录（2026-12-28 凌晨）
+
+## 218. 安全合规加固
+
+| 项 | 说明 | 证据 |
+|---|---|---|
+| 结构化日志与轮转 | `internal/applog` slog JSON/text + `RotatingWriter`（20MB×5，备份上限，重开续计）+ `StdAdapter` 接管旧 `log.Printf` + 请求日志中间件（request_id/method/path/status/duration/tenant/user、X-Request-ID、/ws 透传、health/metrics DEBUG） | applog 6 项单测；`TestRequestLogging`；实机 `services/api/data/logs/api.log` JSON 行；样例 `docs/examples/p64-api-log-sample.jsonl` |
+| 审计 180 天留存 | 迁移/配置 `AUDIT_RETENTION_DAYS=180`、interval 21600s；`RunAuditRetention`/`StartAuditRetention` 遍历租户 `PurgeAuditBefore`；每租户 `audit.retention`；`GET/POST /api/admin/audit/retention[ /run]` | `TestAuditRetention`（边界 200d/100d/40d/2d、30 天配置、ticker、403、审计）；`TestPostgresComplianceRetentionAndTrace`；实机 GET/POST last_run_at/cutoff |
+| 水印 & 截屏追溯 | settings `watermark`（默认启用模板）；`WatermarkOverlay` 全屏半透明平铺；顶栏/合规页「截屏留痕」；`screen_traces` 迁移 030；`POST/GET /api/watermark/traces`；`screen.trace` 审计；xlsx 页脚 `&C` 水印 + 说明行 + `X-DTP-Trace/X-DTP-Watermark`；CSV 响应头；报表导出自动 trace | `TestWatermarkMaskingAndScreenTrace`、`TestSheetFooterWatermark`；实机 openpyxl `oddFooter.center.text` 读取水印、说明导出水印、响应头 trace；3 张截图 |
+| 脱敏 | settings `masking`（默认 viewer/operator/oauth 的 plate/phone/id_card，前后各 2）；GET/PUT + 校验 + 审计；事件列表/详情/搜索 facets/开放 API/报表导出按角色掩码；admin 原文 | 单测（admin 京A12345 vs viewer 京A***45/13*******01/11**************34；自定义；search facets；导出；400/403）；实机验证 |
+| Alertmanager 闭环 | `deploy/observability/{alertmanager.yml,alerts.yml,prometheus.yml}` + compose alertmanager 服务；`POST /api/alerts/alertmanager`（Bearer/X-Alert-Token，2MiB，1–200 条）；feishu 模板（告警/恢复/实例/摘要/描述/时间/恢复时间/接收器/URL）与 generic JSON；通知设置 webhook/retry/backoff；notification_log kind=alert；`alert.webhook` 审计；响应 results | `TestAlertmanagerWebhook`；实机 2 条飞书投递 delivered=2、sink `/alert` 文本两条（告警+恢复）、通知日志 2、审计 1 |
+| 合规总览/前端 | `GET /api/compliance/overview`（admin）；侧栏「合规」CompliancePanel（水印/脱敏/留存/告警+日志）；顶栏截屏留痕；版本 P64.0 | 浏览器 E2E + `p64-watermark.png` / `p64-compliance.png` / `p64-compliance-retention.png` |
+| SBOM & 依赖扫描 | `scripts/sbom.sh`（CycloneDX 1.5，221 组件：golang 8 / npm 199 / pypi 14）、`scripts/dep_scan.sh`（govulncheck/pnpm audit/pip check，`STRICT=1` 可选）；CI scripts lint 增加 bash -n；发现与处置 `docs/security/SECURITY_FINDINGS_P64.md` | 实跑生成 `docs/security/sbom-cyclonedx.json`、`DEPENDENCY_SCAN.md`；govulncheck 6 标准库 findings、pnpm audit 1（版本映射误报）如实记录 |
+| 等保自评 | `docs/security/MLPS_SELF_ASSESSMENT.md`：10 类控制项状态/证据/差距优先级/外部依赖清单 | 文档 + README/OPERATIONS 索引 |
+| 回归 | go test、golangci-lint、pnpm typecheck/lint/build、inference tests、make smoke 263、CI 6 job、CI 无 ffmpeg 覆盖率 | 见 CI |
+
+## 219. 已知限制（P64.0）
+
+见 `docs/API_P64.md` §9：日志按大小轮转无归档清理；留存单副本/无分布式锁/未分批；屏幕水印为前端 DOM 覆盖层（非帧烧录/可被开发者工具移除）；
+脱敏仅 attributes 字符串/自动报表与 webhook 不脱敏；Alertmanager 仅 webhook 转发、逐条串行、无路由/去重；扫描工具外部网络依赖、Go 标准库待升级、pnpm audit 误报待复扫、Python 未锁定；
+等保自评不构成测评结论，物理/边界/MFA/SSO/KMS/SIEM/异地备份/制度人员/测评属外部依赖。

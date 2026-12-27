@@ -23,6 +23,7 @@ type Sheet struct {
 	Header []string
 	Rows   [][]any
 	Widths []float64 // optional explicit column widths (characters)
+	Footer string    // optional print footer (used for export watermarks)
 }
 
 // Workbook describes a workbook to build.
@@ -226,6 +227,15 @@ func buildSheetXML(sheet Sheet) string {
 	b.WriteString(`</sheetData>`)
 	if len(sheet.Header) > 0 && len(rows) > 1 && cols > 0 {
 		b.WriteString(fmt.Sprintf(`<autoFilter ref="A1:%s%d"/>`, ColumnName(cols-1), len(rows)))
+	}
+	if sheet.Footer != "" {
+		// Excel limits footers to 255 characters; keep the watermark printable.
+		footer := []rune(sheet.Footer)
+		if len(footer) > 255 {
+			footer = footer[:255]
+		}
+		// OOXML footer content uses formatting codes: "&C" = centered text.
+		b.WriteString(`<headerFooter><oddFooter>&amp;C` + xmlEscape(string(footer)) + `</oddFooter></headerFooter>`)
 	}
 	b.WriteString(`</worksheet>`)
 	return b.String()

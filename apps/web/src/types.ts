@@ -946,7 +946,7 @@ export interface ReplayFeedItem {
   receivedAt: number
 }
 
-export type SidebarTab = 'events' | 'stats' | 'orders' | 'duty' | 'settings' | 'audit' | 'bus' | 'users' | 'tenant' | 'overview' | 'wall' | 'integrations' | 'governance' | 'playbooks' | 'search' | 'ops' | 'reports' | 'thirdparty'
+export type SidebarTab = 'events' | 'stats' | 'orders' | 'duty' | 'settings' | 'audit' | 'bus' | 'users' | 'tenant' | 'overview' | 'wall' | 'integrations' | 'governance' | 'playbooks' | 'search' | 'ops' | 'reports' | 'thirdparty' | 'compliance'
 
 /** GET /api/tenants/{id}/overview 的响应（P37.0 内嵌运维面板）。 */
 export interface TenantOverview {
@@ -1653,4 +1653,51 @@ export interface IntegrationDelivery {
   response_snippet?: string
   triggered_by: string
   created_at: string
+}
+
+
+/** P64：水印 / 脱敏 / 截屏追溯 / 审计留存. */
+export interface WatermarkSettings {
+  enabled: boolean
+  text: string
+}
+
+export interface MaskingSettings {
+  enabled: boolean
+  fields: string[]
+  roles: string[]
+  keep_prefix: number
+  keep_suffix: number
+}
+
+export interface ScreenTrace {
+  code: string
+  actor: string
+  path: string
+  note?: string
+  user_agent?: string
+  created_at: string
+}
+
+export interface ComplianceOverview {
+  watermark: WatermarkSettings
+  masking: MaskingSettings
+  audit_retention: Record<string, unknown>
+  alert_webhook: {
+    path: string
+    method: string
+    token_configured: boolean
+    header: string
+    notifications_enabled: boolean
+    notify_format: string
+    send_resolved: boolean
+  }
+  log: {
+    file: string
+    format: string
+    level: string
+    max_mb: number
+    max_backups: number
+    console: boolean
+  } | null
 }

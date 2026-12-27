@@ -233,6 +233,23 @@ python3 services/inference/infer_service.py --api http://127.0.0.1:8080 \
 - 说明：适配器 secret 明文存 DB（出站签名需要；列表不返回）；仅出站 webhook、无厂商 SDK；自动投递为内存 goroutine（进程退出可能丢在途）；
   `make smoke` 前若有启用的适配器，可临时停用以免 smoke 事件触发外部投递（CI 新库无适配器）。
 
+### 2.11 安全合规（P64）
+
+- **结构化日志**：默认 JSON 写 `data/logs/api.log`（相对 API 工作目录）+ stdout；`LOG_FORMAT/LOG_LEVEL/LOG_MAX_MB/LOG_MAX_BACKUPS/LOG_CONSOLE` 配置；
+  按大小轮转（默认 20MB × 5 份，`api.log.1…5`）；`log.Printf` 经 StdAdapter 也进入同一 JSON 流；请求日志含 `request_id`（回显/生成 `X-Request-ID`）、method/path/status/duration_ms/tenant/user。
+- **审计留存**：`AUDIT_RETENTION_DAYS=180`（默认）、`AUDIT_RETENTION_INTERVAL_SECONDS=21600`；启动即跑一次 + 定时清理早于 cutoff 的审计记录，每租户写 `audit.retention`；
+  手动：`POST /api/admin/audit/retention/run`；查看：`GET /api/admin/audit/retention`（admin）。多副本部署会重复执行（单副本假设）。
+- **水印/截屏追溯**：合规页可改模板（默认 `{tenant} · {user} · {time} · {trace}`）；登录后全屏半透明水印；顶栏「截屏留痕」/合规页按钮生成 `trc_…` 并写入 `screen_traces` + `screen.trace` 审计；
+  xlsx 每表页脚 + 「说明」导出水印 + `X-DTP-Trace/X-DTP-Watermark` 响应头；CSV 仅响应头（表头不变）；水印关闭时不生成 trace/页脚。
+- **脱敏**：合规页配置字段（默认 plate/phone/id_card）与角色（默认 viewer/operator/oauth，前后各保留 2 位）；admin 始终原文；搜索 facets 也脱敏；
+  自动周报/月报与通知 webhook 不脱敏。
+- **Alertmanager**：`make obs-up`（profiles obs/full）启动 alertmanager（9093）+ prometheus；`deploy/observability/alertmanager.yml` 的 Bearer 需替换为 `ALERT_WEBHOOK_TOKEN`；
+  Alertmanager → `POST /api/alerts/alertmanager` → 按「设置 → 通知」webhook/格式逐条投递（feishu 模板或 generic JSON）、失败重试、写通知日志（kind=alert）与 `alert.webhook` 审计；
+  通知未启用时 skipped；`GET /api/notifications` 可见 alert 记录。
+- **依赖/合规文档**：`docs/security/sbom-cyclonedx.json`（`bash scripts/sbom.sh`）、`docs/security/DEPENDENCY_SCAN.md`（`bash scripts/dep_scan.sh`，`STRICT=1` 可作门禁）、
+  `docs/security/SECURITY_FINDINGS_P64.md`（Go 标准库 6 项待升级工具链；pnpm audit 版本映射误报）、`docs/security/MLPS_SELF_ASSESSMENT.md`（等保三级自评，非测评结论）。
+- 合规总览：`GET /api/compliance/overview`（admin）；侧栏「合规」页集中配置与执行。
+
 ### 2.1 多副本产物存储（P44）
 
 默认导出产物写在本地 `EXPORT_DIR`。多副本部署有两种共享方式：

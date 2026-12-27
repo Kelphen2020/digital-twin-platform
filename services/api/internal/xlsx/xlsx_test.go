@@ -219,3 +219,26 @@ print('openpyxl-ok', wb.sheetnames)`
 		t.Fatalf("unexpected openpyxl output: %s", output)
 	}
 }
+
+func TestSheetFooterWatermark(t *testing.T) {
+	data, err := Build(Workbook{Title: "水印", Sheets: []Sheet{{
+		Name: "说明", Header: []string{"项目", "内容"}, Rows: [][]any{{"水印", "默认园区 · operator · 2026-12-28 · trc_abc123"}},
+		Footer: "默认园区 · operator · 2026-12-28 · trc_abc123",
+	}}})
+	if err != nil {
+		t.Fatalf("build: %v", err)
+	}
+	ws := readZip(t, data)["xl/worksheets/sheet1.xml"]
+	if !strings.Contains(ws, "<headerFooter><oddFooter>&amp;C") || !strings.Contains(ws, "trc_abc123") {
+		t.Fatalf("footer watermark missing from sheet xml: %.400s", ws)
+	}
+	// XML special characters in the footer are escaped.
+	data, err = Build(Workbook{Sheets: []Sheet{{Name: "S", Rows: [][]any{{"x"}}, Footer: `A&B <C> "D"`}}})
+	if err != nil {
+		t.Fatalf("build escaped footer: %v", err)
+	}
+	ws = readZip(t, data)["xl/worksheets/sheet1.xml"]
+	if !strings.Contains(ws, "&amp;CA&amp;B &lt;C&gt;") || strings.Contains(ws, "<C>") || !strings.Contains(ws, "D") {
+		t.Fatalf("footer not escaped: %.300s", ws)
+	}
+}

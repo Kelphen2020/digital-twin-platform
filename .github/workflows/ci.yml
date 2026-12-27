@@ -103,7 +103,7 @@ jobs:
       - run: python -m pip install --quiet pillow numpy
       - name: Inference service tests
         run: python -m unittest discover -s services/inference/tests -v
-      - run: bash -n scripts/smoke.sh scripts/backup.sh scripts/restore.sh scripts/ci_local.sh
+      - run: bash -n scripts/smoke.sh scripts/backup.sh scripts/restore.sh scripts/ci_local.sh scripts/sbom.sh scripts/dep_scan.sh
 
   smoke-memory:
     name: smoke (in-memory store)

@@ -21,6 +21,8 @@ import SearchPanel from './components/SearchPanel.vue'
 import OpsPanel from './components/OpsPanel.vue'
 import ReportsPanel from './components/ReportsPanel.vue'
 import ThirdPartyPanel from './components/ThirdPartyPanel.vue'
+import CompliancePanel from './components/CompliancePanel.vue'
+import WatermarkOverlay from './components/WatermarkOverlay.vue'
 import StatsPanel from './components/StatsPanel.vue'
 import VideoWallPanel from './components/VideoWallPanel.vue'
 import ToastHost from './components/ToastHost.vue'
@@ -232,6 +234,15 @@ watch(isAuthenticated, (authenticated) => {
           </button>
           <button
             class="sidebar-tab"
+            :class="{ active: state.sidebarTab === 'compliance' }"
+            role="tab"
+            :aria-selected="state.sidebarTab === 'compliance'"
+            @click="setSidebarTab('compliance')"
+          >
+            合规
+          </button>
+          <button
+            class="sidebar-tab"
             :class="{ active: state.sidebarTab === 'governance' }"
             role="tab"
             :aria-selected="state.sidebarTab === 'governance'"
@@ -337,6 +348,7 @@ watch(isAuthenticated, (authenticated) => {
         <OpsPanel v-else-if="state.sidebarTab === 'ops'" />
         <ReportsPanel v-else-if="state.sidebarTab === 'reports'" />
         <ThirdPartyPanel v-else-if="state.sidebarTab === 'thirdparty'" />
+        <CompliancePanel v-else-if="state.sidebarTab === 'compliance'" />
         <PlaybooksPanel v-else-if="state.sidebarTab === 'playbooks'" />
         <OverviewPanel v-else-if="state.sidebarTab === 'overview' && isAdmin" />
         <OrdersPanel v-else-if="state.sidebarTab === 'orders'" />
@@ -351,5 +363,6 @@ watch(isAuthenticated, (authenticated) => {
     </div>
   </div>
 
+  <WatermarkOverlay />
   <ToastHost />
 </template>

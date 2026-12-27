@@ -137,6 +137,17 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
+  alertmanager:
+    image: ${ALERTMANAGER_IMAGE:-prom/alertmanager:latest}
+    container_name: dtp-alertmanager
+    profiles: ["obs", "full"]
+    ports:
+      - "${ALERTMANAGER_PORT:-9093}:9093"
+    volumes:
+      - ./observability/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
   grafana:
     image: ${GRAFANA_IMAGE:-grafana/grafana:latest}
     container_name: dtp-grafana

@@ -77,6 +77,9 @@ type Store interface {
 	ListTrackPoints(ctx context.Context, filter model.TrackFilter) ([]model.TrackPoint, error)
 	AddAudit(ctx context.Context, entry model.AuditEntry) error
 	ListAudit(ctx context.Context, filter model.AuditFilter) ([]model.AuditEntry, error)
+	PurgeAuditBefore(ctx context.Context, before time.Time) (int64, error)
+	CreateScreenTrace(ctx context.Context, trace model.ScreenTrace) error
+	GetScreenTrace(ctx context.Context, code string) (model.ScreenTrace, bool, error)
 	GetCameraRules(ctx context.Context, cameraID string) (model.CameraRules, error)
 	SetCameraRules(ctx context.Context, rules model.CameraRules) (model.CameraRules, error)
 	FindOpenOrderForEvent(ctx context.Context, eventID string) (model.Order, bool, error)
@@ -240,6 +243,7 @@ type memoryState struct {
 	oauthTokens   map[string]model.OAuthAccessToken
 	adapters      map[string]model.IntegrationAdapter
 	deliveries    []model.IntegrationDelivery
+	screenTraces  map[string]model.ScreenTrace
 }
 
 // Memory is the in-memory Store used without a database.
@@ -298,6 +302,7 @@ func newMemoryState() *memoryState {
 		oauthClients:  make(map[string]model.OAuthClient),
 		oauthTokens:   make(map[string]model.OAuthAccessToken),
 		adapters:      make(map[string]model.IntegrationAdapter),
+		screenTraces:  make(map[string]model.ScreenTrace),
 		playbooks:     make(map[string]model.Playbook),
 		snapshots:     make(map[string]model.EventSnapshot),
 		maintenance:   make(map[string]model.CameraMaintenance),
@@ -3183,4 +3188,53 @@ func (m *Memory) ListIntegrationDeliveries(ctx context.Context, filter Integrati
 		out = append(out, delivery)
 	}
 	return out, nil
+}
+
+// ---- P64.0: compliance helpers ---------------------------------------------
+
+// PurgeAuditBefore deletes audit entries older than the cutoff (tenant-scoped)
+// and returns the number removed.
+func (m *Memory) PurgeAuditBefore(ctx context.Context, before time.Time) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return 0, nil
+	}
+	kept := make([]model.AuditEntry, 0, len(state.audit))
+	var removed int64
+	for _, entry := range state.audit {
+		if entry.At.Before(before) {
+			removed++
+			continue
+		}
+		kept = append(kept, entry)
+	}
+	state.audit = kept
+	return removed, nil
+}
+
+// CreateScreenTrace stores a screen-capture trace code.
+func (m *Memory) CreateScreenTrace(ctx context.Context, trace model.ScreenTrace) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, true)
+	trace.TenantID = tenantOf(ctx)
+	state.screenTraces[trace.Code] = trace
+	return nil
+}
+
+// GetScreenTrace returns one trace record by code.
+func (m *Memory) GetScreenTrace(ctx context.Context, code string) (model.ScreenTrace, bool, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return model.ScreenTrace{}, false, nil
+	}
+	trace, ok := state.screenTraces[code]
+	if !ok || trace.TenantID != tenantOf(ctx) {
+		return model.ScreenTrace{}, false, nil
+	}
+	return trace, true, nil
 }

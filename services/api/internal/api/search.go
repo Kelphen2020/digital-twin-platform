@@ -186,6 +186,13 @@ func (s *Server) handleSearchEvents(w http.ResponseWriter, r *http.Request) {
 	for i := range matched {
 		matched[i].HasSnapshot = hasSnapshot[matched[i].ID]
 	}
+	if settings, applies := s.maskingForRequest(r); applies {
+		// Mask before building facets so attribute facet values never leak the
+		// original sensitive strings.
+		for i := range matched {
+			matched[i] = maskEvent(matched[i], settings)
+		}
+	}
 	facets := buildSearchFacets(matched, cameraByID)
 
 	page := []model.Event{}

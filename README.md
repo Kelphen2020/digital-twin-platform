@@ -1,4 +1,4 @@
-# 基于视频监控系统的数字孪生安防平台（P0 → P63）
+# 基于视频监控系统的数字孪生安防平台（P0 → P64）
 
 > 一个**可直接运行**的视频监控数字孪生平台开源实现：检测数据接入 → 规则引擎 → 三维态势一张图 →
 > 告警处置/工单/值班/巡检 → 多租户隔离 → 可观测性，全链路端到端验证。
@@ -13,10 +13,10 @@
 | 快速索引 | 内容 |
 |---|---|
 | 文档地图 | [`docs/README_MAP.md`](docs/README_MAP.md)（所有文档的分组索引） |
-| 里程碑索引 | [`docs/MILESTONES.md`](docs/MILESTONES.md)（P0→P63 契约文档导航） |
+| 里程碑索引 | [`docs/MILESTONES.md`](docs/MILESTONES.md)（P0→P64 契约文档导航） |
 | 当前状态 | `make smoke` **263/263 PASS**（内存 + PostgreSQL 双跑）；`go test ./...` 全绿；覆盖率 **64.8%**（门禁 62%，含 PG 阶段 72%） |
 | API 规模 | **93 个** REST/WS 端点、19 张表、17 个幂等迁移 |
-| 验收记录 | [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md)（P0–P63 逐阶段真实输出） |
+| 验收记录 | [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md)（P0–P64 逐阶段真实输出） |
 | 安全须知 | [`SECURITY.md`](SECURITY.md)（**部署前必读**：替换默认密钥/口令、启用 HTTPS） |
 | 贡献指南 | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
 | 许可协议 | [MIT](LICENSE) |
@@ -55,7 +55,7 @@ make smoke               # 263 项端到端回归（约 2 分钟）
 make obs-up              # Prometheus :9090 + Grafana :3000（看板/告警）
 ```
 
-## 里程碑速览（P0 → P63）
+## 里程碑速览（P0 → P64）
 
 | 阶段 | 主题 |
 |---|---|
@@ -100,6 +100,7 @@ make obs-up              # Prometheus :9090 + Grafana :3000（看板/告警）
 | P61 | 设备运维（在线率看板、ffmpeg 图像质量诊断、录像完整性、维保到期提醒、设备故障工单） |
 | P62 | 统计报表增强（xlsx 导出：事件/人流/车辆/违规/安全考核/设备考核、周报/月报定时生成+Webhook/飞书推送、投递记录、报表 UI） |
 | P63 | 第三方集成 + OAuth2（client_credentials 开放 API、客户端管理 UI/API、消防/门禁/广播/EAM/MES Webhook 适配器：签名/重试/审计） |
+| P64 | 安全合规加固（结构化日志与轮转、审计 180 天留存、水印与截屏追溯、敏感属性脱敏、Alertmanager→飞书通知闭环、SBOM/依赖扫描、等保自评） |
 
 完整逐轮记录见 [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md) 与 [`docs/MILESTONES.md`](docs/MILESTONES.md)。
 
@@ -114,7 +115,7 @@ make obs-up              # Prometheus :9090 + Grafana :3000（看板/告警）
 | 模拟器 | Python 3 标准库（无第三方依赖） |
 | 部署 | Docker Compose + Nginx（含 TLS 配置） |
 
-## 已知限制（现状，P63）
+## 已知限制（现状，P64）
 
 完整缺口审计见 [`docs/GAP_ANALYSIS.md`](docs/GAP_ANALYSIS.md)，逐阶段路线见 [`docs/ROADMAP_P53_P69.md`](docs/ROADMAP_P53_P69.md)。
 
@@ -127,6 +128,7 @@ make obs-up              # Prometheus :9090 + Grafana :3000（看板/告警）
 | 设备运维 | P61 图像质量为阈值启发式（非 ML、单帧）；实时诊断依赖 ffmpeg/HLS 且不改 camera.status、无定时任务；录像完整性仅元数据覆盖；维保提醒手动；设备工单独立于事件工单 |
 | 统计报表 | P62 自研 xlsx 仅基础表格（无公式/图表/合并）；人流/车辆为事件计数代理；考核为启发式公式；周报/月报滚动窗口+服务器时区；调度器单副本假设（多副本可能重复投递）；feishu 仅文本+链接；webhook 无签名 |
 | 第三方集成 | P63 OAuth2 仅 client_credentials（无 OIDC/刷新令牌/按客户端限流）；开放 API 端点有限、无按请求审计；适配器 secret 明文存储（列表不返回）；仅出站 Webhook（无厂商 SDK/入站/模板/持久队列/死信） |
+| 安全合规 | P64 日志仅大小轮转/无归档清理；审计留存单副本+未分批；屏幕水印为 DOM 覆盖层（非帧烧录）；脱敏仅 attributes 字符串、自动报表/webhook 不脱敏；Alertmanager 仅转发；Go 标准库 6 项待升级工具链、pnpm audit 误报待复扫、Python 未锁依赖；等保自评非测评结论（物理/边界/MFA/KMS/SIEM/制度外部依赖） |
 | 真实三维资产 | 示例 glTF 模型；BIM/CAD/正射影像导入与 LOD 见 P68 |
 | 生产环境验证 | 本机与 CI 验证；K8s/Helm、HA、等保见 P64–P65 |
 | 可观测性闭环 | Prometheus 规则与看板已验证；Alertmanager 通知通道见 P64 |

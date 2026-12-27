@@ -227,6 +227,7 @@ func (p *Postgres) DeleteTenant(ctx context.Context, id string) (map[string]int,
 		{"event_snapshots", `SELECT count(*) FROM event_snapshots WHERE tenant_id=$1`, `DELETE FROM event_snapshots WHERE tenant_id=$1`},
 		{"camera_quality_checks", `SELECT count(*) FROM camera_quality_checks WHERE tenant_id=$1`, `DELETE FROM camera_quality_checks WHERE tenant_id=$1`},
 		{"report_runs", `SELECT count(*) FROM report_runs WHERE tenant_id=$1`, `DELETE FROM report_runs WHERE tenant_id=$1`},
+		{"screen_traces", `SELECT count(*) FROM screen_traces WHERE tenant_id=$1`, `DELETE FROM screen_traces WHERE tenant_id=$1`},
 		{"oauth_access_tokens", `SELECT count(*) FROM oauth_access_tokens WHERE tenant_id=$1`, `DELETE FROM oauth_access_tokens WHERE tenant_id=$1`},
 		{"oauth_clients", `SELECT count(*) FROM oauth_clients WHERE tenant_id=$1`, `DELETE FROM oauth_clients WHERE tenant_id=$1`},
 		{"integration_deliveries", `SELECT count(*) FROM integration_deliveries WHERE tenant_id=$1`, `DELETE FROM integration_deliveries WHERE tenant_id=$1`},
@@ -3450,4 +3451,38 @@ func (p *Postgres) ListIntegrationDeliveries(ctx context.Context, filter Integra
 		out = append(out, delivery)
 	}
 	return out, rows.Err()
+}
+
+// ---- P64.0: compliance helpers ---------------------------------------------
+
+// PurgeAuditBefore deletes audit entries older than the cutoff (tenant-scoped).
+func (p *Postgres) PurgeAuditBefore(ctx context.Context, before time.Time) (int64, error) {
+	tag, err := p.pool.Exec(ctx, `DELETE FROM audit_log WHERE tenant_id=$1 AND at < $2`, tenantOf(ctx), before)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
+}
+
+// CreateScreenTrace stores a screen-capture trace code.
+func (p *Postgres) CreateScreenTrace(ctx context.Context, trace model.ScreenTrace) error {
+	_, err := p.pool.Exec(ctx, `
+        INSERT INTO screen_traces (code, tenant_id, actor, path, note, user_agent, created_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+		trace.Code, tenantOf(ctx), trace.Actor, trace.Path, trace.Note, trace.UserAgent, trace.CreatedAt)
+	return err
+}
+
+// GetScreenTrace returns one trace record by code.
+func (p *Postgres) GetScreenTrace(ctx context.Context, code string) (model.ScreenTrace, bool, error) {
+	var trace model.ScreenTrace
+	err := p.pool.QueryRow(ctx, `SELECT code, tenant_id, actor, path, note, user_agent, created_at FROM screen_traces WHERE code=$1 AND tenant_id=$2`, code, tenantOf(ctx)).
+		Scan(&trace.Code, &trace.TenantID, &trace.Actor, &trace.Path, &trace.Note, &trace.UserAgent, &trace.CreatedAt)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return model.ScreenTrace{}, false, nil
+		}
+		return model.ScreenTrace{}, false, err
+	}
+	return trace, true, nil
 }

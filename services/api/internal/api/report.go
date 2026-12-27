@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -155,6 +156,7 @@ type reportContext struct {
 	verdictOK  map[string]int
 	recording  map[string]recordingCameraIntegrity
 	scopedNote string
+	watermark  string
 }
 
 func (c *reportContext) areaName(cameraID string) string {
@@ -170,10 +172,15 @@ func (c *reportContext) areaName(cameraID string) string {
 }
 
 // buildReportWorkbook generates the xlsx bytes and delivery summary.
-func (s *Server) buildReportWorkbook(ctx context.Context, reportType string, from, to, now time.Time, cameras []model.Camera, allowed map[string]bool) ([]byte, map[string]any, error) {
+func (s *Server) buildReportWorkbook(ctx context.Context, reportType string, from, to, now time.Time, cameras []model.Camera, allowed map[string]bool, watermark string, masking *model.MaskingSettings, maskRole string) ([]byte, map[string]any, error) {
 	events, total, truncated, err := s.fetchReportEvents(ctx, from, to, allowed)
 	if err != nil {
 		return nil, nil, err
+	}
+	if masking != nil && maskingApplies(*masking, maskRole) {
+		for i := range events {
+			events[i] = maskEvent(events[i], *masking)
+		}
 	}
 	areas, _ := s.store.ListAreas(ctx)
 	areaNames := make(map[string]string, len(areas))
@@ -234,6 +241,7 @@ func (s *Server) buildReportWorkbook(ctx context.Context, reportType string, fro
 		now: now, from: from, to: to, events: events, total: total, truncated: truncated,
 		cameras: cameras, areaNames: areaNames, maintain: maintain, latestQ: latestQ, failedQ: failedQ,
 		openT: openT, verdictFP: verdictFP, verdictOK: verdictOK, recording: recording, scopedNote: scopeText,
+		watermark: watermark,
 	}
 
 	sheets := []xlsx.Sheet{rc.notesSheet(reportType)}
@@ -259,6 +267,11 @@ func (s *Server) buildReportWorkbook(ctx context.Context, reportType string, fro
 		sheets = append(sheets, rc.deviceSheets()...)
 	default:
 		return nil, nil, fmt.Errorf("unsupported report type %q", reportType)
+	}
+	if watermark != "" {
+		for i := range sheets {
+			sheets[i].Footer = watermark
+		}
 	}
 	data, err := xlsx.Build(xlsx.Workbook{Title: "数字孪生安防平台 · " + reportLabel(reportType), Created: now, Sheets: sheets})
 	if err != nil {
@@ -291,6 +304,9 @@ func (rc *reportContext) notesSheet(reportType string) xlsx.Sheet {
 	}
 	for i, note := range notes {
 		rows = append(rows, []any{"口径说明 " + strconv.Itoa(i+1), note})
+	}
+	if rc.watermark != "" {
+		rows = append(rows, []any{"导出水印", rc.watermark})
 	}
 	return xlsx.Sheet{Name: "说明", Header: []string{"项目", "内容"}, Rows: rows, Widths: []float64{18, 110}}
 }
@@ -881,7 +897,10 @@ func (s *Server) handleReportExport(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
 		return
 	}
-	data, summary, buildErr := s.buildReportWorkbook(r.Context(), reportType, *from, *to, now, cameras, allowed)
+	watermarkText, watermarkTrace := s.issueExportWatermark(r, "report:"+reportType)
+	masking := s.loadMaskingSettings(r.Context())
+	role := userOf(r).Role
+	data, summary, buildErr := s.buildReportWorkbook(r.Context(), reportType, *from, *to, now, cameras, allowed, watermarkText, &masking, role)
 	if buildErr != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", buildErr.Error())
 		return
@@ -889,7 +908,12 @@ func (s *Server) handleReportExport(w http.ResponseWriter, r *http.Request) {
 	filename := fmt.Sprintf("dtp-report-%s-%s-%s.xlsx", reportType, from.UTC().Format("20060102"), to.UTC().Format("20060102"))
 	s.audit(r, "report.export", reportType, map[string]any{
 		"from": from, "to": to, "size_bytes": len(data), "events": summary["events_total"], "cameras": len(cameras),
+		"watermark_trace": watermarkTrace,
 	})
+	if watermarkTrace != "" {
+		w.Header().Set("X-DTP-Trace", watermarkTrace)
+		w.Header().Set("X-DTP-Watermark", url.QueryEscape(watermarkText))
+	}
 	w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
@@ -1150,7 +1174,11 @@ func (s *Server) generateScheduledReport(ctx context.Context, schedule model.Rep
 	if err != nil {
 		return model.ReportRun{}, err
 	}
-	data, summary, buildErr := s.buildReportWorkbook(ctx, "all", from, to, now, cameras, nil)
+	watermarkText := ""
+	if wm := s.loadWatermarkSettings(ctx); wm.Enabled {
+		watermarkText = watermarkRender(wm.Text, store.TenantFrom(ctx), "system", "scheduled", now)
+	}
+	data, summary, buildErr := s.buildReportWorkbook(ctx, "all", from, to, now, cameras, nil, watermarkText, nil, "")
 	if buildErr != nil {
 		return model.ReportRun{}, buildErr
 	}

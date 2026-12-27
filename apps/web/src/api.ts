@@ -644,6 +644,67 @@ export async function applyRulesAdvice(
   })
 }
 
+// ---------------- P64：水印 / 脱敏 / 截屏追溯 / 审计留存 ----------------
+
+export async function fetchWatermarkSettings(): Promise<{ item: import('./types').WatermarkSettings; template_vars: string[] }> {
+  return requestJson('/api/settings/watermark')
+}
+
+export async function saveWatermarkSettings(payload: import('./types').WatermarkSettings): Promise<{ item: import('./types').WatermarkSettings }> {
+  return requestJson('/api/settings/watermark', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function fetchMaskingSettings(): Promise<{
+  item: import('./types').MaskingSettings
+  available_fields: string[]
+  roles: string[]
+}> {
+  return requestJson('/api/settings/masking')
+}
+
+export async function saveMaskingSettings(payload: import('./types').MaskingSettings): Promise<{ item: import('./types').MaskingSettings }> {
+  return requestJson('/api/settings/masking', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function createScreenTrace(payload: { path?: string; note?: string }): Promise<{
+  item: import('./types').ScreenTrace
+  watermark: string
+}> {
+  return requestJson('/api/watermark/traces', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function fetchScreenTrace(code: string): Promise<{ item: import('./types').ScreenTrace }> {
+  return requestJson(`/api/watermark/traces/${encodeURIComponent(code)}`)
+}
+
+export async function fetchComplianceOverview(): Promise<import('./types').ComplianceOverview> {
+  return requestJson('/api/compliance/overview')
+}
+
+export async function fetchAuditRetention(): Promise<{ item: Record<string, unknown> }> {
+  return requestJson('/api/admin/audit/retention')
+}
+
+export async function runAuditRetention(): Promise<{ item: Record<string, unknown>; result: Record<string, unknown> }> {
+  return requestJson('/api/admin/audit/retention/run', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  })
+}
+
 // ---------------- P63：OAuth2 / 第三方集成适配器 ----------------
 
 export async function fetchOAuthClients(): Promise<import('./types').OAuthClientListResponse> {

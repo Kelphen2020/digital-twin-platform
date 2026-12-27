@@ -1009,3 +1009,31 @@ type IntegrationDelivery struct {
 	TriggeredBy     string    `json:"triggered_by"` // auto | manual
 	CreatedAt       time.Time `json:"created_at"`
 }
+
+// WatermarkSettings controls the on-screen/export traceability watermark (P64.0).
+// Text placeholders: {tenant}, {user}, {time}, {trace}.
+type WatermarkSettings struct {
+	Enabled bool   `json:"enabled"`
+	Text    string `json:"text"`
+}
+
+// MaskingSettings controls sensitive-attribute masking for roles (P64.0).
+// Fields are attribute keys (case-insensitive); roles: viewer, operator, oauth.
+type MaskingSettings struct {
+	Enabled    bool     `json:"enabled"`
+	Fields     []string `json:"fields"`
+	Roles      []string `json:"roles"`
+	KeepPrefix int      `json:"keep_prefix"`
+	KeepSuffix int      `json:"keep_suffix"`
+}
+
+// ScreenTrace is a traceable screenshot/screen-capture watermark record (P64.0).
+type ScreenTrace struct {
+	TenantID  string    `json:"tenant_id,omitempty"`
+	Code      string    `json:"code"`
+	Actor     string    `json:"actor"`
+	Path      string    `json:"path"`
+	Note      string    `json:"note,omitempty"`
+	UserAgent string    `json:"user_agent,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+}

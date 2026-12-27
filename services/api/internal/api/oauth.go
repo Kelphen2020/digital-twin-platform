@@ -198,6 +198,8 @@ func (s *Server) oauthTTL() time.Duration {
 func (s *Server) handleOAuthToken(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
+	// P64: bound the form body before ParseForm (mitigates multipart/form memory abuse).
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	if err := r.ParseForm(); err != nil {
 		oauthTokenError(w, http.StatusBadRequest, "invalid_request", "cannot parse form body")
 		return
@@ -638,6 +640,7 @@ func (s *Server) handleOpenAPIEvents(w http.ResponseWriter, r *http.Request) {
 	if items == nil {
 		items = []model.Event{}
 	}
+	items = s.maskEventsForRequest(r, items)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"items": items, "total": total, "limit": limit, "offset": offset, "client_id": principal.ClientID,
 	})
@@ -653,7 +656,8 @@ func (s *Server) handleOpenAPIEvent(w http.ResponseWriter, r *http.Request) {
 		s.writeEventError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"item": event})
+	masked := s.maskEventsForRequest(r, []model.Event{event})
+	writeJSON(w, http.StatusOK, map[string]any{"item": masked[0]})
 }
 
 // handleOpenAPICameras is GET /api/open/v1/cameras (scope cameras:read). Source
@@ -750,6 +754,7 @@ func (s *Server) serveOAuthOpenAPI(next http.Handler, w http.ResponseWriter, r *
 		return
 	}
 	s.metrics.RecordTenantRequest(tenantID)
+	setRequestLogActor(r, "oauth:"+principal.ClientID)
 	ctx = context.WithValue(ctx, oauthPrincipalKey{}, principal)
 	next.ServeHTTP(w, r.WithContext(ctx))
 }

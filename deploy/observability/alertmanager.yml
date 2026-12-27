@@ -1,0 +1,28 @@
+# P64.0 — Alertmanager routes Prometheus alerts to the platform webhook.
+# The platform relays each alert to the notification webhook (Feishu text
+# template or generic JSON), records a notification log entry and audits it.
+#
+# Replace REPLACE_WITH_ALERT_WEBHOOK_TOKEN with ALERT_WEBHOOK_TOKEN from the API
+# environment. Alertmanager is started with --config.file=/etc/alertmanager/alertmanager.yml
+# (see deploy/docker-compose.yml, profile "obs"/"full").
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: dtp-webhook
+  group_by: ['alertname', 'instance']
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 4h
+
+receivers:
+  - name: dtp-webhook
+    webhook_configs:
+      # host-run API (make dev-api); use http://api:8080/api/alerts/alertmanager when
+      # the API runs as the compose "api" service.
+      - url: 'http://host.docker.internal:8080/api/alerts/alertmanager'
+        send_resolved: true
+        http_config:
+          authorization:
+            type: Bearer
+            credentials: 'REPLACE_WITH_ALERT_WEBHOOK_TOKEN'

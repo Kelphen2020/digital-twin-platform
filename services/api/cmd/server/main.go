@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"digital-twin-platform/api/internal/api"
+	"digital-twin-platform/api/internal/applog"
 	"digital-twin-platform/api/internal/auth"
 	"digital-twin-platform/api/internal/bus"
 	"digital-twin-platform/api/internal/config"
@@ -41,6 +43,20 @@ func main() {
 func run() error {
 
 	cfg := config.Load()
+	logger, closeLog, logErr := applog.New(applog.Config{
+		Level: cfg.LogLevel, Format: cfg.LogFormat, File: cfg.LogFile,
+		MaxBytes: int64(cfg.LogMaxMB) << 20, MaxBackups: cfg.LogMaxBackups, Console: cfg.LogConsole,
+	})
+	defer closeLog()
+	slog.SetDefault(logger)
+	restoreStd := applog.Install(logger)
+	defer restoreStd()
+	if logErr != nil {
+		log.Printf("api: structured log file unavailable (%v); logging to stdout only", logErr)
+	}
+	log.Printf("api: structured logging enabled (format=%s level=%s file=%s max_mb=%d max_backups=%d)",
+		cfg.LogFormat, cfg.LogLevel, cfg.LogFile, cfg.LogMaxMB, cfg.LogMaxBackups)
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -191,7 +207,15 @@ func run() error {
 		log.Printf("api: inference provider URL not set (heartbeats from services/inference are still accepted)")
 	}
 
+	server.SetLogger(logger)
+	server.SetLogPolicy(logPolicyFor(cfg))
+	server.SetAlertWebhookToken(cfg.AlertWebhookToken)
+	server.SetAuditRetention(cfg.AuditRetentionDays, time.Duration(cfg.AuditRetentionIntervalSeconds)*time.Second)
+	if cfg.AlertWebhookToken == "" {
+		log.Printf("api: ALERT_WEBHOOK_TOKEN not set — /api/alerts/alertmanager accepts unauthenticated webhooks (local/dev only)")
+	}
 	server.LoadSettings(ctx)
+	server.StartAuditRetention(ctx)
 	go server.RunStats(ctx, 5*time.Second)
 	go server.RunEscalation(ctx, 15*time.Second)
 	go server.RunPatrolScheduler(ctx, time.Duration(cfg.PatrolTickSeconds)*time.Second)
@@ -276,4 +300,12 @@ func storeMode(databaseURL string) string {
 		return "memory"
 	}
 	return "postgres"
+}
+
+// logPolicyFor exposes the effective structured-log settings to /api/compliance/overview.
+func logPolicyFor(cfg config.Config) api.LogPolicy {
+	return api.LogPolicy{
+		File: cfg.LogFile, Format: cfg.LogFormat, Level: cfg.LogLevel,
+		MaxMB: cfg.LogMaxMB, MaxBackups: cfg.LogMaxBackups, Console: cfg.LogConsole,
+	}
 }

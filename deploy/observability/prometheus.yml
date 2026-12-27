@@ -6,6 +6,13 @@ global:
 rule_files:
   - /etc/prometheus/alerts.yml
 
+# P64.0 — Prometheus sends firing/resolved alerts to Alertmanager (see
+# observability/alertmanager.yml, which relays them to /api/alerts/alertmanager).
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
 scrape_configs:
   - job_name: digital-twin-api
     metrics_path: /metrics
