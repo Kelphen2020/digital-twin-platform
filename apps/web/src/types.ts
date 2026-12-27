@@ -942,7 +942,7 @@ export interface ReplayFeedItem {
   receivedAt: number
 }
 
-export type SidebarTab = 'events' | 'stats' | 'orders' | 'duty' | 'settings' | 'audit' | 'bus' | 'users' | 'tenant' | 'overview' | 'wall' | 'integrations' | 'governance'
+export type SidebarTab = 'events' | 'stats' | 'orders' | 'duty' | 'settings' | 'audit' | 'bus' | 'users' | 'tenant' | 'overview' | 'wall' | 'integrations' | 'governance' | 'playbooks'
 
 /** GET /api/tenants/{id}/overview 的响应（P37.0 内嵌运维面板）。 */
 export interface TenantOverview {
@@ -1197,4 +1197,78 @@ export interface InferenceStatusResponse {
   expected_classes: string[]
   provider_configured: boolean
   provider?: InferenceProviderHealth | null
+}
+
+
+/** P59：联动预案触发条件。空数组=不过滤。 */
+export interface PlaybookTrigger {
+  event_types: EventType[]
+  severities: Severity[]
+  area_ids: string[]
+  min_confidence?: number
+}
+
+/** P59：预案节点（动作）。config 为按类型不同的键值对。 */
+export interface PlaybookNode {
+  id: string
+  type: 'notify' | 'webhook' | 'order' | 'replay' | string
+  name?: string
+  config?: Record<string, unknown>
+  retries?: number
+  timeout_seconds?: number
+  continue_on_error?: boolean
+}
+
+export interface PlaybookEdge {
+  from: string
+  to: string
+}
+
+export interface Playbook {
+  tenant_id?: string
+  id: string
+  name: string
+  description: string
+  enabled: boolean
+  trigger: PlaybookTrigger
+  nodes: PlaybookNode[]
+  edges: PlaybookEdge[]
+  created_at?: string
+  updated_at?: string
+}
+
+export interface PlaybookPayload {
+  name: string
+  description?: string
+  enabled?: boolean
+  trigger: PlaybookTrigger
+  nodes: PlaybookNode[]
+  edges: PlaybookEdge[]
+}
+
+export interface PlaybookNodeRun {
+  node_id: string
+  type: string
+  name?: string
+  status: 'success' | 'failed' | 'skipped' | string
+  attempts: number
+  duration_ms: number
+  error?: string
+  output?: string
+}
+
+export interface PlaybookRun {
+  id: string
+  playbook_id: string
+  playbook_name: string
+  event_id: string
+  event_type: string
+  severity: string
+  camera_id: string
+  camera_code: string
+  status: 'success' | 'partial' | 'failed' | string
+  nodes: PlaybookNodeRun[]
+  started_at: string
+  finished_at: string
+  created_at?: string
 }

@@ -223,6 +223,8 @@ func (p *Postgres) DeleteTenant(ctx context.Context, id string) (map[string]int,
 		{"video_wall_presets", `SELECT count(*) FROM video_wall_presets WHERE tenant_id=$1`, `DELETE FROM video_wall_presets WHERE tenant_id=$1`},
 		{"recording_segments", `SELECT count(*) FROM recording_segments WHERE tenant_id=$1`, `DELETE FROM recording_segments WHERE tenant_id=$1`},
 		{"event_feedback", `SELECT count(*) FROM event_feedback WHERE tenant_id=$1`, `DELETE FROM event_feedback WHERE tenant_id=$1`},
+		{"playbook_runs", `SELECT count(*) FROM playbook_runs WHERE tenant_id=$1`, `DELETE FROM playbook_runs WHERE tenant_id=$1`},
+		{"playbooks", `SELECT count(*) FROM playbooks WHERE tenant_id=$1`, `DELETE FROM playbooks WHERE tenant_id=$1`},
 		{"camera_onvif_devices", `SELECT count(*) FROM camera_onvif_devices WHERE tenant_id=$1`, `DELETE FROM camera_onvif_devices WHERE tenant_id=$1`},
 		{"gb28181_devices", `SELECT count(*) FROM gb28181_devices WHERE tenant_id=$1`, `DELETE FROM gb28181_devices WHERE tenant_id=$1`},
 		{"patrol_executions", `SELECT count(*) FROM patrol_executions WHERE tenant_id=$1`, `DELETE FROM patrol_executions WHERE tenant_id=$1`},
@@ -2340,4 +2342,199 @@ func (p *Postgres) DeleteGB28181Device(ctx context.Context, id string) (bool, er
 		return false, err
 	}
 	return tag.RowsAffected() > 0, nil
+}
+
+// ---- P59.0: alarm linkage playbooks ----------------------------------------
+
+const playbookSelect = `SELECT id, name, description, enabled, trigger, nodes, edges, created_at, updated_at, tenant_id FROM playbooks`
+
+func scanPlaybook(row rowScanner) (model.Playbook, error) {
+	var pb model.Playbook
+	var triggerJSON, nodesJSON, edgesJSON []byte
+	if err := row.Scan(&pb.ID, &pb.Name, &pb.Description, &pb.Enabled, &triggerJSON, &nodesJSON, &edgesJSON,
+		&pb.CreatedAt, &pb.UpdatedAt, &pb.TenantID); err != nil {
+		return model.Playbook{}, err
+	}
+	_ = json.Unmarshal(triggerJSON, &pb.Trigger)
+	_ = json.Unmarshal(nodesJSON, &pb.Nodes)
+	_ = json.Unmarshal(edgesJSON, &pb.Edges)
+	if pb.Nodes == nil {
+		pb.Nodes = []model.PlaybookNode{}
+	}
+	if pb.Edges == nil {
+		pb.Edges = []model.PlaybookEdge{}
+	}
+	return pb, nil
+}
+
+// ListPlaybooks returns the tenant's playbooks ordered by creation time.
+func (p *Postgres) ListPlaybooks(ctx context.Context) ([]model.Playbook, error) {
+	rows, err := p.pool.Query(ctx, playbookSelect+` WHERE tenant_id=$1 ORDER BY created_at, id`, tenantOf(ctx))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]model.Playbook, 0, 8)
+	for rows.Next() {
+		pb, scanErr := scanPlaybook(rows)
+		if scanErr != nil {
+			return nil, scanErr
+		}
+		out = append(out, pb)
+	}
+	return out, rows.Err()
+}
+
+// GetPlaybook returns one tenant-scoped playbook.
+func (p *Postgres) GetPlaybook(ctx context.Context, id string) (model.Playbook, bool, error) {
+	pb, err := scanPlaybook(p.pool.QueryRow(ctx, playbookSelect+` WHERE id=$1 AND tenant_id=$2`, id, tenantOf(ctx)))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return model.Playbook{}, false, nil
+		}
+		return model.Playbook{}, false, err
+	}
+	return pb, true, nil
+}
+
+// CreatePlaybook stores a new playbook.
+func (p *Postgres) CreatePlaybook(ctx context.Context, playbook model.Playbook) error {
+	triggerJSON, err := json.Marshal(playbook.Trigger)
+	if err != nil {
+		return err
+	}
+	nodesJSON, err := json.Marshal(playbook.Nodes)
+	if err != nil {
+		return err
+	}
+	edgesJSON, err := json.Marshal(playbook.Edges)
+	if err != nil {
+		return err
+	}
+	_, err = p.pool.Exec(ctx, `
+        INSERT INTO playbooks (id, tenant_id, name, description, enabled, trigger, nodes, edges, created_at, updated_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+		playbook.ID, tenantOf(ctx), playbook.Name, playbook.Description, playbook.Enabled,
+		triggerJSON, nodesJSON, edgesJSON, playbook.CreatedAt, playbook.UpdatedAt)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return model.ErrConflict
+		}
+	}
+	return err
+}
+
+// UpdatePlaybook replaces an existing tenant playbook.
+func (p *Postgres) UpdatePlaybook(ctx context.Context, playbook model.Playbook) (bool, error) {
+	triggerJSON, err := json.Marshal(playbook.Trigger)
+	if err != nil {
+		return false, err
+	}
+	nodesJSON, err := json.Marshal(playbook.Nodes)
+	if err != nil {
+		return false, err
+	}
+	edgesJSON, err := json.Marshal(playbook.Edges)
+	if err != nil {
+		return false, err
+	}
+	tag, err := p.pool.Exec(ctx, `
+        UPDATE playbooks SET name=$2, description=$3, enabled=$4, trigger=$5, nodes=$6, edges=$7, updated_at=$8
+        WHERE id=$1 AND tenant_id=$9`,
+		playbook.ID, playbook.Name, playbook.Description, playbook.Enabled, triggerJSON, nodesJSON, edgesJSON,
+		playbook.UpdatedAt, tenantOf(ctx))
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+// DeletePlaybook removes one tenant playbook (runs are kept as history).
+func (p *Postgres) DeletePlaybook(ctx context.Context, id string) (bool, error) {
+	tag, err := p.pool.Exec(ctx, `DELETE FROM playbooks WHERE id=$1 AND tenant_id=$2`, id, tenantOf(ctx))
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+const playbookRunSelect = `SELECT id, playbook_id, playbook_name, event_id, event_type, severity, camera_id, camera_code, status, nodes, started_at, finished_at, created_at, tenant_id FROM playbook_runs`
+
+func scanPlaybookRun(row rowScanner) (model.PlaybookRun, error) {
+	var run model.PlaybookRun
+	var nodesJSON []byte
+	if err := row.Scan(&run.ID, &run.PlaybookID, &run.PlaybookName, &run.EventID, &run.EventType, &run.Severity,
+		&run.CameraID, &run.CameraCode, &run.Status, &nodesJSON, &run.StartedAt, &run.FinishedAt,
+		&run.CreatedAt, &run.TenantID); err != nil {
+		return model.PlaybookRun{}, err
+	}
+	_ = json.Unmarshal(nodesJSON, &run.Nodes)
+	if run.Nodes == nil {
+		run.Nodes = []model.PlaybookNodeRun{}
+	}
+	return run, nil
+}
+
+// CreatePlaybookRun appends one run record.
+func (p *Postgres) CreatePlaybookRun(ctx context.Context, run model.PlaybookRun) error {
+	nodesJSON, err := json.Marshal(run.Nodes)
+	if err != nil {
+		return err
+	}
+	_, err = p.pool.Exec(ctx, `
+        INSERT INTO playbook_runs (id, tenant_id, playbook_id, playbook_name, event_id, event_type, severity, camera_id, camera_code, status, nodes, started_at, finished_at, created_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+		run.ID, tenantOf(ctx), run.PlaybookID, run.PlaybookName, run.EventID, run.EventType, run.Severity,
+		run.CameraID, run.CameraCode, run.Status, nodesJSON, run.StartedAt, run.FinishedAt, run.CreatedAt)
+	return err
+}
+
+// GetPlaybookRun returns one run by id.
+func (p *Postgres) GetPlaybookRun(ctx context.Context, id string) (model.PlaybookRun, bool, error) {
+	run, err := scanPlaybookRun(p.pool.QueryRow(ctx, playbookRunSelect+` WHERE id=$1 AND tenant_id=$2`, id, tenantOf(ctx)))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return model.PlaybookRun{}, false, nil
+		}
+		return model.PlaybookRun{}, false, err
+	}
+	return run, true, nil
+}
+
+// ListPlaybookRuns returns runs newest first, optionally filtered.
+func (p *Postgres) ListPlaybookRuns(ctx context.Context, filter PlaybookRunFilter) ([]model.PlaybookRun, error) {
+	query := playbookRunSelect + ` WHERE tenant_id=$1`
+	args := []any{tenantOf(ctx)}
+	if filter.EventID != "" {
+		args = append(args, filter.EventID)
+		query += fmt.Sprintf(` AND event_id=$%d`, len(args))
+	}
+	if filter.PlaybookID != "" {
+		args = append(args, filter.PlaybookID)
+		query += fmt.Sprintf(` AND playbook_id=$%d`, len(args))
+	}
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > 500 {
+		limit = 500
+	}
+	args = append(args, limit)
+	query += fmt.Sprintf(` ORDER BY created_at DESC, id DESC LIMIT $%d`, len(args))
+	rows, err := p.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]model.PlaybookRun, 0, 16)
+	for rows.Next() {
+		run, scanErr := scanPlaybookRun(rows)
+		if scanErr != nil {
+			return nil, scanErr
+		}
+		out = append(out, run)
+	}
+	return out, rows.Err()
 }

@@ -133,6 +133,15 @@ type Store interface {
 	AddRecordingSegment(ctx context.Context, segment model.RecordingSegment) (bool, error)
 	DeleteRecordingSegment(ctx context.Context, id string) (bool, error)
 	DeleteRecordingSegmentsBefore(ctx context.Context, before time.Time) ([]model.RecordingSegment, error)
+	// Alarm linkage playbooks (P59.0).
+	ListPlaybooks(ctx context.Context) ([]model.Playbook, error)
+	GetPlaybook(ctx context.Context, id string) (model.Playbook, bool, error)
+	CreatePlaybook(ctx context.Context, playbook model.Playbook) error
+	UpdatePlaybook(ctx context.Context, playbook model.Playbook) (bool, error)
+	DeletePlaybook(ctx context.Context, id string) (bool, error)
+	CreatePlaybookRun(ctx context.Context, run model.PlaybookRun) error
+	GetPlaybookRun(ctx context.Context, id string) (model.PlaybookRun, bool, error)
+	ListPlaybookRuns(ctx context.Context, filter PlaybookRunFilter) ([]model.PlaybookRun, error)
 	// ONVIF / GB28181 adapter metadata (P56.0).
 	SaveOnvifDevice(ctx context.Context, device model.OnvifDevice) error
 	GetOnvifDevice(ctx context.Context, cameraID string) (model.OnvifDevice, bool, error)
@@ -179,6 +188,8 @@ type memoryState struct {
 	onvifDevices  map[string]model.OnvifDevice
 	gbDevices     map[string]model.GB28181Device
 	feedback      []model.EventFeedback
+	playbooks     map[string]model.Playbook
+	playbookRuns  []model.PlaybookRun
 }
 
 // Memory is the in-memory Store used without a database.
@@ -234,6 +245,7 @@ func newMemoryState() *memoryState {
 		recordings:    make(map[string]model.RecordingSegment),
 		onvifDevices:  make(map[string]model.OnvifDevice),
 		gbDevices:     make(map[string]model.GB28181Device),
+		playbooks:     make(map[string]model.Playbook),
 	}
 }
 
@@ -2167,4 +2179,160 @@ func (m *Memory) DeleteGB28181Device(ctx context.Context, id string) (bool, erro
 	}
 	delete(state.gbDevices, id)
 	return true, nil
+}
+
+// ---- P59.0: alarm linkage playbooks ----------------------------------------
+
+// PlaybookRunFilter narrows run listings. Zero values are ignored.
+type PlaybookRunFilter struct {
+	EventID    string
+	PlaybookID string
+	Limit      int
+}
+
+// ListPlaybooks returns the tenant's playbooks ordered by creation time.
+func (m *Memory) ListPlaybooks(ctx context.Context) ([]model.Playbook, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return []model.Playbook{}, nil
+	}
+	tenant := tenantOf(ctx)
+	out := make([]model.Playbook, 0, len(state.playbooks))
+	for _, pb := range state.playbooks {
+		if pb.TenantID == tenant {
+			out = append(out, pb)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].CreatedAt.Equal(out[j].CreatedAt) {
+			return out[i].ID < out[j].ID
+		}
+		return out[i].CreatedAt.Before(out[j].CreatedAt)
+	})
+	return out, nil
+}
+
+// GetPlaybook returns one tenant-scoped playbook.
+func (m *Memory) GetPlaybook(ctx context.Context, id string) (model.Playbook, bool, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return model.Playbook{}, false, nil
+	}
+	pb, ok := state.playbooks[id]
+	if !ok || pb.TenantID != tenantOf(ctx) {
+		return model.Playbook{}, false, nil
+	}
+	return pb, true, nil
+}
+
+// CreatePlaybook stores a new playbook.
+func (m *Memory) CreatePlaybook(ctx context.Context, playbook model.Playbook) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, true)
+	playbook.TenantID = tenantOf(ctx)
+	if _, exists := state.playbooks[playbook.ID]; exists {
+		return model.ErrConflict
+	}
+	state.playbooks[playbook.ID] = playbook
+	return nil
+}
+
+// UpdatePlaybook replaces an existing tenant playbook.
+func (m *Memory) UpdatePlaybook(ctx context.Context, playbook model.Playbook) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return false, nil
+	}
+	existing, ok := state.playbooks[playbook.ID]
+	if !ok || existing.TenantID != tenantOf(ctx) {
+		return false, nil
+	}
+	playbook.TenantID = tenantOf(ctx)
+	playbook.CreatedAt = existing.CreatedAt
+	state.playbooks[playbook.ID] = playbook
+	return true, nil
+}
+
+// DeletePlaybook removes one tenant playbook (runs are kept as history).
+func (m *Memory) DeletePlaybook(ctx context.Context, id string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return false, nil
+	}
+	existing, ok := state.playbooks[id]
+	if !ok || existing.TenantID != tenantOf(ctx) {
+		return false, nil
+	}
+	delete(state.playbooks, id)
+	return true, nil
+}
+
+// CreatePlaybookRun appends one run record.
+func (m *Memory) CreatePlaybookRun(ctx context.Context, run model.PlaybookRun) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, true)
+	run.TenantID = tenantOf(ctx)
+	state.playbookRuns = append(state.playbookRuns, run)
+	return nil
+}
+
+// GetPlaybookRun returns one run by id.
+func (m *Memory) GetPlaybookRun(ctx context.Context, id string) (model.PlaybookRun, bool, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return model.PlaybookRun{}, false, nil
+	}
+	tenant := tenantOf(ctx)
+	for _, run := range state.playbookRuns {
+		if run.ID == id && run.TenantID == tenant {
+			return run, true, nil
+		}
+	}
+	return model.PlaybookRun{}, false, nil
+}
+
+// ListPlaybookRuns returns runs newest first, optionally filtered.
+func (m *Memory) ListPlaybookRuns(ctx context.Context, filter PlaybookRunFilter) ([]model.PlaybookRun, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return []model.PlaybookRun{}, nil
+	}
+	tenant := tenantOf(ctx)
+	out := make([]model.PlaybookRun, 0, 16)
+	for _, run := range state.playbookRuns {
+		if run.TenantID != tenant {
+			continue
+		}
+		if filter.EventID != "" && run.EventID != filter.EventID {
+			continue
+		}
+		if filter.PlaybookID != "" && run.PlaybookID != filter.PlaybookID {
+			continue
+		}
+		out = append(out, run)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].CreatedAt.Equal(out[j].CreatedAt) {
+			return out[i].ID > out[j].ID
+		}
+		return out[i].CreatedAt.After(out[j].CreatedAt)
+	})
+	if filter.Limit > 0 && len(out) > filter.Limit {
+		out = out[:filter.Limit]
+	}
+	return out, nil
 }

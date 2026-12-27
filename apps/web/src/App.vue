@@ -16,6 +16,7 @@ import PatrolPanel from './components/PatrolPanel.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import GovernancePanel from './components/GovernancePanel.vue'
 import IntegrationPanel from './components/IntegrationPanel.vue'
+import PlaybooksPanel from './components/PlaybooksPanel.vue'
 import StatsPanel from './components/StatsPanel.vue'
 import VideoWallPanel from './components/VideoWallPanel.vue'
 import ToastHost from './components/ToastHost.vue'
@@ -199,6 +200,15 @@ watch(isAuthenticated, (authenticated) => {
             治理
           </button>
           <button
+            class="sidebar-tab"
+            :class="{ active: state.sidebarTab === 'playbooks' }"
+            role="tab"
+            :aria-selected="state.sidebarTab === 'playbooks'"
+            @click="setSidebarTab('playbooks')"
+          >
+            预案
+          </button>
+          <button
             v-if="isAdmin"
             class="sidebar-tab"
             :class="{ active: state.sidebarTab === 'overview' }"
@@ -283,6 +293,7 @@ watch(isAuthenticated, (authenticated) => {
         <VideoWallPanel v-else-if="state.sidebarTab === 'wall'" />
         <IntegrationPanel v-else-if="state.sidebarTab === 'integrations'" />
         <GovernancePanel v-else-if="state.sidebarTab === 'governance'" />
+        <PlaybooksPanel v-else-if="state.sidebarTab === 'playbooks'" />
         <OverviewPanel v-else-if="state.sidebarTab === 'overview' && isAdmin" />
         <OrdersPanel v-else-if="state.sidebarTab === 'orders'" />
         <DutyPanel v-else-if="state.sidebarTab === 'duty'" />

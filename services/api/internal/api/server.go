@@ -166,6 +166,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/cameras/{id}/onvif", s.handleGetCameraOnvif)
 	mux.HandleFunc("GET /api/gb28181/streams", s.handleGB28181Streams)
 	mux.HandleFunc("POST /api/gb28181/import", s.handleGB28181Import)
+	mux.HandleFunc("GET /api/playbooks", s.handleListPlaybooks)
+	mux.HandleFunc("POST /api/playbooks", s.handleCreatePlaybook)
+	mux.HandleFunc("GET /api/playbooks/runs", s.handleListPlaybookRuns)
+	mux.HandleFunc("GET /api/playbooks/runs/{id}", s.handleGetPlaybookRun)
+	mux.HandleFunc("GET /api/playbooks/{id}", s.handleGetPlaybook)
+	mux.HandleFunc("PATCH /api/playbooks/{id}", s.handleUpdatePlaybook)
+	mux.HandleFunc("DELETE /api/playbooks/{id}", s.handleDeletePlaybook)
+	mux.HandleFunc("POST /api/playbooks/{id}/run", s.handleRunPlaybook)
 	mux.HandleFunc("GET /api/inference/status", s.handleInferenceStatus)
 	mux.HandleFunc("POST /api/inference/heartbeat", s.handleInferenceHeartbeat)
 	mux.HandleFunc("POST /api/inference/probe", s.handleInferenceProbe)
@@ -1939,6 +1947,12 @@ func (s *Server) acceptIngest(w http.ResponseWriter, r *http.Request, body []byt
 		s.hub.Broadcast(realtime.Frame{Type: "event", Data: event})
 		notifyCtx := store.WithTenant(context.Background(), ingestTenant)
 		go s.deliverNotification(notifyCtx, "event", event, nil)
+	}
+	// P59: trigger alarm-linkage playbooks asynchronously (after the events and
+	// notifications are persisted, before responding — the goroutine is detached
+	// from the request lifetime so slow webhooks never block ingest).
+	if len(result.Events) > 0 {
+		s.triggerPlaybooks(r.Context(), ingestTenant, result.Events)
 	}
 	s.metrics.ObserveIngest(time.Since(started).Microseconds())
 	events := result.Events

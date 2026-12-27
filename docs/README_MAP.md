@@ -7,14 +7,14 @@
 | 文档 | 说明 |
 |---|---|
 | [`README.md`](../README.md) | 项目总览、快速开始、里程碑速览 |
-| [`docs/MILESTONES.md`](MILESTONES.md) | P0→P58 契约文档导航表 |
+| [`docs/MILESTONES.md`](MILESTONES.md) | P0→P59 契约文档导航表 |
 
 ## 2. 契约（按阶段）
 
 | 阶段 | 文档 |
 |---|---|
 | P0 | [`API.md`](API.md) |
-| P1+ | 见 `docs/API_P1.md` … `docs/API_P16.md`、`docs/API_P27.md`（多租户）、`docs/API_P29.md`（租户模板/角色/总线）、`docs/API_P30.md`（租户归档/配额）、`docs/API_P31.md`（租户导出/共享限流）、`docs/API_P32.md`（异步导出）、`docs/API_P33.md`（导出持久化/保留）、`docs/API_P35.md`（多租户可观测性）、`docs/API_P37.md`（运维概览）、`docs/API_P44.md`–`docs/API_P52.md`（S3/概览缓存/预签名/下载令牌/审计/分区/归档恢复）、`docs/API_P53.md`（视频接入网关）、`docs/API_P54.md`（视频巡逻/分屏）、`docs/API_P55.md`（录像与回放）、`docs/API_P56.md`（ONVIF/GB28181 接入）、`docs/API_P57.md`（AI 推理接入）、`docs/API_P58.md`（误报治理）与 `docs/P19.md`（部署与扩展） |
+| P1+ | 见 `docs/API_P1.md` … `docs/API_P16.md`、`docs/API_P27.md`（多租户）、`docs/API_P29.md`（租户模板/角色/总线）、`docs/API_P30.md`（租户归档/配额）、`docs/API_P31.md`（租户导出/共享限流）、`docs/API_P32.md`（异步导出）、`docs/API_P33.md`（导出持久化/保留）、`docs/API_P35.md`（多租户可观测性）、`docs/API_P37.md`（运维概览）、`docs/API_P44.md`–`docs/API_P52.md`（S3/概览缓存/预签名/下载令牌/审计/分区/归档恢复）、`docs/API_P53.md`（视频接入网关）、`docs/API_P54.md`（视频巡逻/分屏）、`docs/API_P55.md`（录像与回放）、`docs/API_P56.md`（ONVIF/GB28181 接入）、`docs/API_P57.md`（AI 推理接入）、`docs/API_P58.md`（误报治理）、`docs/API_P59.md`（告警联动预案）与 `docs/P19.md`（部署与扩展） |
 | 路线 | [`GAP_ANALYSIS.md`](GAP_ANALYSIS.md) 缺口审计 · [`ROADMAP_P53_P69.md`](ROADMAP_P53_P69.md) 后续开发路线 |
 
 ## 3. 验收与质量

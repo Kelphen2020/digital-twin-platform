@@ -261,6 +261,82 @@ restore_governance_rules() {
   done
 }
 
+# P59 playbook isolation: save enabled playbooks and disable them for the run so
+# smoke's ingest assertions (orders/actions counts) are not disturbed by live
+# linkage playbooks. Restored in cleanup().
+PLAYBOOKS_DIR="$TMP/pb-rules"
+neutralize_playbooks() {
+  mkdir -p "$PLAYBOOKS_DIR"
+  local code id payload
+  code="$(http_get "/api/playbooks" "$admin_token")"
+  [ "$code" = "200" ] || return 0
+  cp "$TMP/body.json" "$PLAYBOOKS_DIR/list.json" 2>/dev/null || true
+  python3 - "$PLAYBOOKS_DIR/list.json" <<'PY' > "$PLAYBOOKS_DIR/ids.txt"
+import json, sys
+try:
+    items = json.load(open(sys.argv[1])).get("items") or []
+except Exception:
+    items = []
+for pb in items:
+    if isinstance(pb, dict) and pb.get("enabled") and pb.get("id"):
+        print(pb["id"])
+PY
+  while IFS= read -r id; do
+    [ -n "$id" ] || continue
+    python3 - "$PLAYBOOKS_DIR/list.json" "$id" > "$PLAYBOOKS_DIR/$id.json" <<'PY'
+import json, sys
+try:
+    items = json.load(open(sys.argv[1])).get("items") or []
+except Exception:
+    items = []
+for pb in items:
+    if isinstance(pb, dict) and pb.get("id") == sys.argv[2]:
+        print(json.dumps(pb, ensure_ascii=False))
+        break
+PY
+    [ -s "$PLAYBOOKS_DIR/$id.json" ] || continue
+    payload="$(python3 - "$PLAYBOOKS_DIR/$id.json" <<'PY'
+import json, sys
+pb = json.load(open(sys.argv[1]))
+print(json.dumps({
+    "name": pb.get("name", ""),
+    "description": pb.get("description", ""),
+    "enabled": False,
+    "trigger": pb.get("trigger") or {},
+    "nodes": pb.get("nodes") or [],
+    "edges": pb.get("edges") or [],
+}, ensure_ascii=False))
+PY
+)"
+    http_patch_json "/api/playbooks/$id" "$payload" "$admin_token" >/dev/null
+  done < "$PLAYBOOKS_DIR/ids.txt"
+}
+
+restore_playbooks() {
+  local file id payload
+  for file in "$PLAYBOOKS_DIR"/*.json; do
+    [ -f "$file" ] || continue
+    case "$file" in */list.json) continue ;; esac
+    id="$(basename "$file" .json)"
+    payload="$(python3 - "$file" <<'PY'
+import json, sys
+pb = json.load(open(sys.argv[1]))
+print(json.dumps({
+    "name": pb.get("name", ""),
+    "description": pb.get("description", ""),
+    "enabled": bool(pb.get("enabled", True)),
+    "trigger": pb.get("trigger") or {},
+    "nodes": pb.get("nodes") or [],
+    "edges": pb.get("edges") or [],
+}, ensure_ascii=False))
+PY
+)"
+    curl -s -o /dev/null -m 3 -X PATCH -H 'Content-Type: application/json' \
+      -H "Authorization: Bearer $admin_token" --data "$payload" \
+      "$API_BASE/api/playbooks/$id" 2>/dev/null || true
+  done
+}
+
 cleanup() {
   if [ -n "${WS_RECEIVER_PID:-}" ]; then
     kill -TERM "$WS_RECEIVER_PID" 2>/dev/null || true
@@ -396,6 +472,7 @@ print(" ".join(str(cam.get("id")) for cam in items if isinstance(cam, dict) and 
       done < "$TMP/p8_deactivated_groups.txt"
     fi
     restore_governance_rules
+    restore_playbooks
   fi
   rm -rf "$TMP"
 }
@@ -970,6 +1047,7 @@ cp "$TMP/body.json" "$TMP/cameras.json" 2>/dev/null || true
 # P58: snapshot governance rules and disable multi-frame/track/box/time-window
 # constraints for the duration of smoke (restored in cleanup()).
 neutralize_governance_rules
+neutralize_playbooks
 cam1_id="$(camera_id_for CAM-001)"
 cam2_id="$(camera_id_for CAM-002)"
 cam3_id="$(camera_id_for CAM-003)"

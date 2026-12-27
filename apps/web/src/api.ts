@@ -644,6 +644,59 @@ export async function applyRulesAdvice(
   })
 }
 
+// ---------------- P59：告警联动预案 ----------------
+
+export async function fetchPlaybooks(): Promise<{ items: import('./types').Playbook[] }> {
+  return requestJson<{ items: import('./types').Playbook[] }>('/api/playbooks')
+}
+
+export async function createPlaybook(payload: import('./types').PlaybookPayload): Promise<{ item: import('./types').Playbook }> {
+  return requestJson('/api/playbooks', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function updatePlaybook(
+  id: string,
+  payload: import('./types').PlaybookPayload,
+): Promise<{ item: import('./types').Playbook }> {
+  return requestJson(`/api/playbooks/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function deletePlaybook(id: string): Promise<{ ok: boolean }> {
+  return requestJson(`/api/playbooks/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+export async function runPlaybook(
+  id: string,
+  eventId: string,
+): Promise<{ run: import('./types').PlaybookRun; item: import('./types').PlaybookRun }> {
+  return requestJson(`/api/playbooks/${encodeURIComponent(id)}/run`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ event_id: eventId }),
+  })
+}
+
+export async function fetchPlaybookRuns(query: {
+  eventId?: string
+  playbookId?: string
+  limit?: number
+} = {}): Promise<{ items: import('./types').PlaybookRun[]; total: number }> {
+  const params = new URLSearchParams()
+  if (query.eventId) params.set('event_id', query.eventId)
+  if (query.playbookId) params.set('playbook_id', query.playbookId)
+  if (query.limit) params.set('limit', String(query.limit))
+  const suffix = params.toString() ? `?${params.toString()}` : ''
+  return requestJson(`/api/playbooks/runs${suffix}`)
+}
+
 /** GET /api/events?limit=N → 按发生时间倒序的事件列表。 */
 export async function fetchEvents(limit = 100): Promise<EventListResponse> {
   const data = await requestJson<EventListResponse>(`/api/events?limit=${limit}`)

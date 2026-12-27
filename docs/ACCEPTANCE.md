@@ -2164,3 +2164,27 @@ SKIP  smoke (postgres)  (--quick)
 ## 207. 已知限制（P58.0）
 
 见 `docs/API_P58.md` §7：人工复核依赖、未复核不计分母、只调基础阈值且重复应用继续上调、轨迹以同类连续命中近似、服务器时区、无截图样本/无模型重训（P60/P67）。
+
+---
+
+# P59.0 验收记录（2026-12-28 凌晨）
+
+## 208. 联动预案（DAG 执行器 + 管理 API + 编排 UI）
+
+| 项 | 说明 | 证据 |
+|---|---|---|
+| 数据模型 | 迁移 025 `playbooks` + `playbook_runs`（trigger/nodes/edges/nodes run 均 JSONB），租户清理覆盖 | PG 实测 |
+| DAG 引擎 | Kahn 分层、同层并发、链式依赖、节点重试（0–3）、单节点超时、`continue_on_error`、下游跳过、run 状态 success/partial/failed | `internal/playbook/engine_test.go` |
+| 定义校验 | 名称/≥1 节点/ID 唯一/类型/重试超时范围/边存在/无自环/无重复/无环/触发合法/≤32 节点 ≤64 边 | 单测 14 类 + API 9 组 400 |
+| 管理 API | 列表/创建/详情/更新/删除/手动运行/运行列表/运行详情；CRUD 与手动运行 admin，读取 read；`enabled`/`description` 省略保留 | `TestPlaybookCRUDAndValidation` 等 |
+| 动作适配器 | notify（generic/feishu，可覆盖 URL）、webhook、order（复用未关闭工单）、replay（P55 回放窗口） | 单测 + 实机 |
+| 自动触发 | ingest 事件入库后异步匹配（类型/等级/区域/置信度），独立 goroutine 不阻塞 ingest；`playbook.run` 审计 `auto:true` | `TestPlaybookAutoTriggerOnIngest` + 实机 |
+| 重试/容错 | flaky Webhook 3 次成功；不可达 URL attempts=2 failed；失败未容错下游 skipped；容错时下游工单执行 → partial | 单测 + 实机 |
+| 实机联调 | ingest 人员事件 → 自动链 n1→n2→n3→n4 成功；工单 `ord_dd3ee1978bed7ac8`；webhook sink 收到 `/notify` `/hook`；手动重试预案 `partial` | 见 `API_P59.md` §6 |
+| 前端 | 侧栏「预案」：列表/触发摘要/动作链/运行记录+节点表/编辑弹窗（触发条件 + 节点配置 + 连线 DAG + 手动运行） | 浏览器 E2E + 3 张截图 |
+| 测试 | 引擎单测、API 4 组、PG `TestPostgresPlaybooks`（JSONB 往返/过滤/租户隔离/删预案留历史） | 全绿 |
+
+## 209. 已知限制（P59.0）
+
+见 `docs/API_P59.md` §7：内置 4 类动作（上墙/广播/门禁经通用 webhook）；编排为表单+连线非拖拽画布；
+replay 仅解析窗口；自动触发仅 ingest 路径；无并发上限/取消/整预案重跑；运行历史不存预案快照；通知 URL 无白名单。

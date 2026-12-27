@@ -4743,3 +4743,46 @@ dd {
 .gov-fp { color: #fbbf24; }
 .gov-ok { color: #4ade80; }
 .gov-panel-tabs { display: flex; gap: 4px; margin: 4px 0 6px; }
+
+/* ================= P59: alarm linkage playbooks ================= */
+.playbook-panel { padding: 10px 12px 16px; }
+.pb-list { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 10px; }
+.pb-card { padding: 7px 8px; border-radius: 8px; background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(148, 163, 184, 0.2); font-size: 11px; }
+.pb-card.disabled { opacity: 0.62; }
+.pb-card-head { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; }
+.pb-card-head strong { font-size: 12px; color: #e2e8f0; }
+.pb-badge { padding: 0 6px; border-radius: 999px; font-size: 10px; background: rgba(148, 163, 184, 0.18); color: #94a3b8; }
+.pb-badge.on { background: rgba(34, 197, 94, 0.16); color: #4ade80; }
+.pb-card p { margin: 2px 0; }
+.pb-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; align-items: center; }
+.pb-event-pick { max-width: 150px; padding: 2px 4px; font-size: 10px; border-radius: 6px; background: rgba(2, 6, 23, 0.7); color: #e2e8f0; border: 1px solid rgba(148, 163, 184, 0.25); }
+.pb-runs { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
+.pb-run { border: 1px solid rgba(148, 163, 184, 0.16); border-radius: 7px; padding: 4px 6px; background: rgba(15, 23, 42, 0.45); font-size: 11px; }
+.pb-run summary { cursor: pointer; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pb-run-status { padding: 0 6px; border-radius: 999px; font-size: 10px; }
+.pb-run-status.ok { background: rgba(34, 197, 94, 0.16); color: #4ade80; }
+.pb-run-status.warn { background: rgba(245, 158, 11, 0.16); color: #fbbf24; }
+.pb-run-status.bad { background: rgba(239, 68, 68, 0.16); color: #f87171; }
+.pb-node-output { max-width: 200px; word-break: break-word; font-size: 10px; color: #94a3b8; }
+.pb-editor-backdrop { position: fixed; inset: 0; z-index: 3200; background: rgba(2, 6, 23, 0.72); display: flex; align-items: center; justify-content: center; padding: 18px; }
+.pb-editor-card { width: min(900px, 96vw); max-height: 94vh; overflow: auto; background: #0b1220; border: 1px solid rgba(148, 163, 184, 0.28); border-radius: 12px; padding: 12px 14px; color: #e2e8f0; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5); }
+.pb-editor-body { font-size: 12px; }
+.pb-editor-body h3 { margin: 10px 0 3px; font-size: 12px; color: #cbd5f5; }
+.pb-editor-body .wall-hint { margin: 2px 0; }
+.pb-check { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: #cbd5f5; margin-right: 8px; }
+.pb-check input[type='number'] { width: 42px; }
+.pb-min-confidence { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: #cbd5f5; margin: 4px 0; }
+.pb-min-confidence input { width: 60px; }
+.pb-section-head { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; border-top: 1px dashed rgba(148, 163, 184, 0.2); padding-top: 6px; }
+.pb-node-card { border: 1px solid rgba(148, 163, 184, 0.2); border-radius: 8px; padding: 6px 7px; margin: 5px 0; background: rgba(15, 23, 42, 0.5); }
+.pb-node-head { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; font-size: 11px; }
+.pb-node-head select { padding: 2px 4px; font-size: 11px; border-radius: 6px; background: rgba(2, 6, 23, 0.7); color: #e2e8f0; border: 1px solid rgba(148, 163, 184, 0.25); }
+.pb-node-config { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 8px; margin-top: 5px; }
+.pb-node-config label { display: flex; flex-direction: column; gap: 2px; font-size: 10px; color: #94a3b8; }
+.pb-node-config input, .pb-node-config select { padding: 3px 5px; font-size: 11px; border-radius: 6px; background: rgba(2, 6, 23, 0.7); color: #e2e8f0; border: 1px solid rgba(148, 163, 184, 0.25); }
+.pb-edge-list { display: flex; flex-direction: column; gap: 4px; }
+.pb-edge-row { display: flex; align-items: center; gap: 5px; font-size: 11px; }
+.pb-edge-row select { padding: 2px 4px; font-size: 11px; border-radius: 6px; background: rgba(2, 6, 23, 0.7); color: #e2e8f0; border: 1px solid rgba(148, 163, 184, 0.25); }
+.pb-editor-body .rules-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 8px; }
+.pb-editor-body .rules-grid label { display: flex; flex-direction: column; gap: 2px; font-size: 10px; color: #94a3b8; }
+.pb-editor-body .rules-grid input { padding: 3px 5px; font-size: 11px; border-radius: 6px; background: rgba(2, 6, 23, 0.7); color: #e2e8f0; border: 1px solid rgba(148, 163, 184, 0.25); }

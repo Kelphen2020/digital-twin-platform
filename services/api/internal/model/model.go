@@ -702,3 +702,74 @@ type VerdictStat struct {
 	Confirmed         int     `json:"confirmed"`
 	FalsePositiveRate float64 `json:"false_positive_rate"`
 }
+
+// PlaybookTrigger selects which events a playbook reacts to (P59.0). Empty
+// slices mean "any"; MinConfidence <= 0 means no confidence filter.
+type PlaybookTrigger struct {
+	EventTypes    []string `json:"event_types"`
+	Severities    []string `json:"severities"`
+	AreaIDs       []string `json:"area_ids"`
+	MinConfidence float64  `json:"min_confidence,omitempty"`
+}
+
+// PlaybookNode is one action in a playbook DAG. Node types implemented by the
+// executor: notify, webhook, order, replay (see docs/API_P59.md).
+type PlaybookNode struct {
+	ID              string         `json:"id"`
+	Type            string         `json:"type"`
+	Name            string         `json:"name,omitempty"`
+	Config          map[string]any `json:"config,omitempty"`
+	Retries         int            `json:"retries,omitempty"`
+	TimeoutSeconds  int            `json:"timeout_seconds,omitempty"`
+	ContinueOnError bool           `json:"continue_on_error,omitempty"`
+}
+
+// PlaybookEdge connects two nodes; the target runs after the source finishes.
+type PlaybookEdge struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// Playbook is a tenant-scoped alarm-linkage plan (trigger + JSON DAG).
+type Playbook struct {
+	TenantID    string          `json:"tenant_id,omitempty"`
+	ID          string          `json:"id"`
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	Enabled     bool            `json:"enabled"`
+	Trigger     PlaybookTrigger `json:"trigger"`
+	Nodes       []PlaybookNode  `json:"nodes"`
+	Edges       []PlaybookEdge  `json:"edges"`
+	CreatedAt   time.Time       `json:"created_at"`
+	UpdatedAt   time.Time       `json:"updated_at"`
+}
+
+// PlaybookNodeRun is the execution result of one node.
+type PlaybookNodeRun struct {
+	NodeID     string `json:"node_id"`
+	Type       string `json:"type"`
+	Name       string `json:"name,omitempty"`
+	Status     string `json:"status"` // success | failed | skipped
+	Attempts   int    `json:"attempts"`
+	DurationMS int64  `json:"duration_ms"`
+	Error      string `json:"error,omitempty"`
+	Output     string `json:"output,omitempty"`
+}
+
+// PlaybookRun is one execution of a playbook for an event.
+type PlaybookRun struct {
+	TenantID     string            `json:"tenant_id,omitempty"`
+	ID           string            `json:"id"`
+	PlaybookID   string            `json:"playbook_id"`
+	PlaybookName string            `json:"playbook_name"`
+	EventID      string            `json:"event_id"`
+	EventType    string            `json:"event_type"`
+	Severity     string            `json:"severity"`
+	CameraID     string            `json:"camera_id"`
+	CameraCode   string            `json:"camera_code"`
+	Status       string            `json:"status"` // success | partial | failed
+	Nodes        []PlaybookNodeRun `json:"nodes"`
+	StartedAt    time.Time         `json:"started_at"`
+	FinishedAt   time.Time         `json:"finished_at"`
+	CreatedAt    time.Time         `json:"created_at"`
+}

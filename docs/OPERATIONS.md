@@ -158,6 +158,18 @@ python3 services/inference/infer_service.py --api http://127.0.0.1:8080 \
   夹取 0.35–0.90；重复应用基于同一窗口会继续上调至上限，请配合新反馈使用。
 - 多帧确认/最短轨迹会延迟事件产生（确认窗口/轨迹秒数），压测或联调时注意按需调回 `confirm_frames=1`。
 
+### 2.6 告警联动预案（P59）
+
+- **管理员**：侧栏「预案」→「新建预案」：选触发条件（事件类型/等级/区域/最低置信度），添加动作节点
+  （notify / webhook / order / replay），用连线组成 DAG（无连线=同层并行）；保存后事件入库自动匹配执行。
+- 列表卡片可「编辑 / 删除 / 选最近事件后手动运行」；「最近运行」展开可看每节点状态、尝试次数、耗时、输出/错误。
+- 接口：`GET/POST /api/playbooks`、`GET/PATCH/DELETE /api/playbooks/{id}`、`POST /api/playbooks/{id}/run`、
+  `GET /api/playbooks/runs[?event_id=&playbook_id=&limit=]`、`GET /api/playbooks/runs/{id}`。
+- 自动触发：`POST /api/ingest/detections` 创建事件后，异步逐预案匹配并执行（不阻塞 ingest）；
+  运行记录持久化 `playbook_runs`，审计 `playbook.run`（auto:true）。
+- 排障：看「最近运行」节点 error；Webhook 失败会按 `retries` 重试并写入 error；`replay` 输出 0 segment
+  说明该时段没有录像（需先开启相机录像，见 P55）；工单节点复用该事件已有未关闭工单。
+
 ### 2.1 多副本产物存储（P44）
 
 默认导出产物写在本地 `EXPORT_DIR`。多副本部署有两种共享方式：
