@@ -19,9 +19,11 @@ import (
 	"digital-twin-platform/api/internal/bus"
 	"digital-twin-platform/api/internal/config"
 	"digital-twin-platform/api/internal/exports"
+	"digital-twin-platform/api/internal/gb28181"
 	"digital-twin-platform/api/internal/media"
 	"digital-twin-platform/api/internal/metrics"
 	"digital-twin-platform/api/internal/model"
+	"digital-twin-platform/api/internal/onvif"
 	"digital-twin-platform/api/internal/realtime"
 	"digital-twin-platform/api/internal/recording"
 	"digital-twin-platform/api/internal/rules"
@@ -160,6 +162,20 @@ func run() error {
 			cfg.RecordingSegmentSeconds, cfg.RecordingRetentionHours, cfg.RecordingsDir)
 	} else {
 		log.Printf("api: ffmpeg not found (%s); recording disabled", cfg.FFmpegBin)
+	}
+
+	// P56: ONVIF adapter (probe/apply/discover) + external GB28181 gateway adapter.
+	server.SetOnvif(onvif.NewClient(time.Duration(cfg.OnvifTimeoutSeconds)*time.Second),
+		time.Duration(cfg.OnvifDiscoverySeconds)*time.Second)
+	gbAdapter := gb28181.New(gb28181.Config{
+		MediaAPI: cfg.GB28181MediaAPI, Secret: cfg.GB28181MediaSecret,
+		RTSPBase: cfg.GB28181RTSPBase, Timeout: time.Duration(cfg.GB28181TimeoutSeconds) * time.Second,
+	})
+	server.SetGB28181(gbAdapter)
+	if gbAdapter.Available() {
+		log.Printf("api: gb28181 media gateway adapter configured (%s)", cfg.GB28181MediaAPI)
+	} else {
+		log.Printf("api: gb28181 adapter disabled (set GB28181_MEDIA_API; e.g. ZLMediaKit HTTP API)")
 	}
 
 	server.LoadSettings(ctx)

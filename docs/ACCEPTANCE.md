@@ -2091,3 +2091,28 @@ SKIP  smoke (postgres)  (--quick)
 ## 201. 已知限制（P55.0）
 
 见 `docs/API_P55.md` §7：转码录制 CPU 成本、网关/录制各拉一路、逐段续播非无缝、25fps 近似逐帧、无磁盘配额、`/recordings/` 未鉴权、不联动 NVR/GB28181。
+
+---
+
+# P56.0 验收记录（2026-12-28 凌晨）
+
+## 202. ONVIF / GB28181 设备接入适配
+
+| 项 | 说明 | 证据 |
+|---|---|---|
+| 数据表 | 迁移 023：`camera_onvif_devices`、`gb28181_devices`（租户隔离、唯一约束） | 真实 PostGIS 测试通过 |
+| ONVIF 客户端 | SOAP 1.2 + WS-Security PasswordDigest：DeviceInformation/Capabilities/Profiles/GetStreamUri；XML local-name 解析；Fault 语义 | `internal/onvif` 测试 11 项 |
+| WS-Discovery | UDP Probe/ProbeMatches、去重排序、超时；API `POST /api/onvif/discover` | `TestOnvifDiscoverEndpoint` + 单播假响应器 |
+| ONVIF API | probe / apply / get metadata；权限、错误语义、URI 脱敏；凭据仅写入 camera.source_url | `TestOnvifProbeAndApply` |
+| GB28181 适配 | ZLMediaKit `getMediaList`：去重/排序/RTSP 组装/编号解析/错误；未配置 503 | `internal/gb28181` 测试 4 项 + `TestGB28181AdapterFlow` |
+| GB28181 API | streams / import（校验存在→采纳源→绑定）/ devices / delete；幂等 upsert | 同上 |
+| 真实 HTTP 假设备 | ✅ ONVIF：Acme CAM-X1，2 profiles；apply cam_006 → 源 `rtsp://admin:***@127.0.0.1:8554/onvif/sub`；元数据落库；GB：2 流，导入 cam_005，编号 3402…0001 解析正确 | 实测 |
+| 浏览器 E2E | ✅ 相机详情 ONVIF 探测（设备信息/profile/脱敏 RTSP）+「接入」页签流列表并 UI 绑定 → 已绑定（2） | `docs/screenshots/p56-onvif.png`、`p56-integrations.png` |
+| PostgreSQL | ✅ 新 PG 测试覆盖 P54/P55/P56 存储层（建改删、upsert、租户隔离、清理） | PostGIS 16 + `PG_TEST_URL` |
+| 无 ffmpeg 模拟 CI | ✅ 测试全通过；总覆盖率 63.8% | 门禁 62% |
+| 回归 | `go test ./...`、`golangci-lint`、`pnpm typecheck/lint/build`、`make smoke` | ✅ |
+
+## 203. 已知限制（P56.0）
+
+见 `docs/API_P56.md` §8：未接物理设备/真实 WVP+ZLM；ONVIF 仅 Profile S 基础能力；GB28181 信令由外部平台负责；
+不自动重绑；相机凭据明文存 DB（输出脱敏）；无自签证书/代理支持。

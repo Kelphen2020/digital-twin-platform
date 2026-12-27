@@ -858,7 +858,7 @@ export interface ReplayFeedItem {
   receivedAt: number
 }
 
-export type SidebarTab = 'events' | 'stats' | 'orders' | 'duty' | 'settings' | 'audit' | 'bus' | 'users' | 'tenant' | 'overview' | 'wall'
+export type SidebarTab = 'events' | 'stats' | 'orders' | 'duty' | 'settings' | 'audit' | 'bus' | 'users' | 'tenant' | 'overview' | 'wall' | 'integrations'
 
 /** GET /api/tenants/{id}/overview 的响应（P37.0 内嵌运维面板）。 */
 export interface TenantOverview {
@@ -1003,4 +1003,68 @@ export interface RecordingStatusResponse {
   ffmpeg_available: boolean
   retention_hours: number
   index_seconds: number
+}
+
+
+/** P56：ONVIF 设备信息。 */
+export interface OnvifDeviceInfo {
+  manufacturer: string
+  model: string
+  firmware_version: string
+  serial_number: string
+  hardware_id: string
+}
+
+export interface OnvifProfile {
+  token: string
+  name: string
+  stream_uri?: string
+}
+
+export interface OnvifProbeResult {
+  endpoint: string
+  device: OnvifDeviceInfo
+  media_xaddr?: string
+  profiles: OnvifProfile[]
+  stream_uri?: string
+}
+
+export interface OnvifDeviceRecord extends OnvifDeviceInfo {
+  camera_id: string
+  endpoint: string
+  profile_token: string
+  profile_name: string
+  stream_uri: string
+  updated_at: string
+}
+
+export interface DiscoveredOnvifDevice {
+  endpoint: string
+  xaddrs: string[]
+  scopes?: string
+  types?: string
+}
+
+/** P56：GB28181 外部媒体网关中的直播流。 */
+export interface GB28181Stream {
+  app: string
+  stream: string
+  schema?: string
+  rtsp_url: string
+  device_id?: string
+  channel_id?: string
+  reader_count?: number
+}
+
+export interface GB28181Device {
+  id: string
+  camera_id: string
+  camera_code?: string
+  device_id: string
+  channel_id: string
+  app: string
+  stream: string
+  source_uri: string
+  created_at?: string
+  updated_at?: string
 }

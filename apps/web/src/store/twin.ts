@@ -18,6 +18,8 @@ import {
   fetchSite,
   fetchTracks,
   restartCameraSource as requestRestartCameraSource,
+  importGB28181Stream as requestImportGB28181,
+  onvifApply as requestOnvifApply,
   saveCalibration as requestSaveCalibration,
   setCameraRecording as requestSetCameraRecording,
   setCameraSource as requestSetCameraSource,
@@ -429,6 +431,41 @@ async function setCameraRecording(
   } catch (error) {
     pushToast(apiErrorMessage(error), 'error')
     return { ok: false }
+  }
+}
+
+// ---------------- P56：ONVIF / GB28181 接入 ----------------
+
+/** POST /api/cameras/{id}/onvif/apply：探测并采纳 ONVIF 源的 RTSP 为相机视频源。 */
+async function applyOnvifSource(
+  cameraId: string,
+  payload: { endpoint: string; username?: string; password?: string; profile_token?: string },
+): Promise<{ ok: boolean; warning?: string }> {
+  try {
+    const result = await requestOnvifApply(cameraId, payload)
+    applyCameraUpdate(result.camera)
+    if (result.warning) {
+      pushToast(`ONVIF 源已保存（${result.warning}）`, 'warning')
+    } else {
+      pushToast('ONVIF 接入成功，正在拉流…', 'success')
+    }
+    return { ok: true, warning: result.warning }
+  } catch (error) {
+    pushToast(apiErrorMessage(error), 'error')
+    return { ok: false }
+  }
+}
+
+/** POST /api/gb28181/import：把外部 GB28181 网关的流绑定到相机并开流。 */
+async function importGB28181Source(payload: { camera_id: string; app: string; stream: string }): Promise<boolean> {
+  try {
+    const result = await requestImportGB28181(payload)
+    applyCameraUpdate(result.camera)
+    pushToast('GB28181 流已绑定并开流', 'success')
+    return true
+  } catch (error) {
+    pushToast(apiErrorMessage(error), 'error')
+    return false
   }
 }
 
@@ -1030,6 +1067,8 @@ export function useTwinStore() {
     clearCameraSource,
     restartCameraSource,
     setCameraRecording,
+    applyOnvifSource,
+    importGB28181Source,
     loadOrders,
     createOrderFromEvent,
     updateOrderFields,

@@ -128,6 +128,13 @@ type Store interface {
 	AddRecordingSegment(ctx context.Context, segment model.RecordingSegment) (bool, error)
 	DeleteRecordingSegment(ctx context.Context, id string) (bool, error)
 	DeleteRecordingSegmentsBefore(ctx context.Context, before time.Time) ([]model.RecordingSegment, error)
+	// ONVIF / GB28181 adapter metadata (P56.0).
+	SaveOnvifDevice(ctx context.Context, device model.OnvifDevice) error
+	GetOnvifDevice(ctx context.Context, cameraID string) (model.OnvifDevice, bool, error)
+	DeleteOnvifDevice(ctx context.Context, cameraID string) (bool, error)
+	ListGB28181Devices(ctx context.Context) ([]model.GB28181Device, error)
+	SaveGB28181Device(ctx context.Context, device model.GB28181Device) error
+	DeleteGB28181Device(ctx context.Context, id string) (bool, error)
 	// Video-wall presets: saved split-screen layouts and rotation tours (P54.0).
 	ListVideoWallPresets(ctx context.Context) ([]model.VideoWallPreset, error)
 	GetVideoWallPreset(ctx context.Context, id string) (model.VideoWallPreset, bool, error)
@@ -164,6 +171,8 @@ type memoryState struct {
 	tracks        []model.TrackPoint
 	videoWalls    map[string]model.VideoWallPreset
 	recordings    map[string]model.RecordingSegment
+	onvifDevices  map[string]model.OnvifDevice
+	gbDevices     map[string]model.GB28181Device
 }
 
 // Memory is the in-memory Store used without a database.
@@ -217,6 +226,8 @@ func newMemoryState() *memoryState {
 		executions:    make(map[string]model.PatrolExecution),
 		videoWalls:    make(map[string]model.VideoWallPreset),
 		recordings:    make(map[string]model.RecordingSegment),
+		onvifDevices:  make(map[string]model.OnvifDevice),
+		gbDevices:     make(map[string]model.GB28181Device),
 	}
 }
 
@@ -1886,4 +1897,104 @@ func (m *Memory) DeleteRecordingSegmentsBefore(ctx context.Context, before time.
 	}
 	sort.Slice(removed, func(i, j int) bool { return removed[i].StartedAt.Before(removed[j].StartedAt) })
 	return removed, nil
+}
+
+// ---- P56.0: ONVIF / GB28181 metadata ---------------------------------------
+
+// SaveOnvifDevice upserts the last probed ONVIF identity for a camera.
+func (m *Memory) SaveOnvifDevice(ctx context.Context, device model.OnvifDevice) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, true)
+	device.TenantID = tenantOf(ctx)
+	state.onvifDevices[device.CameraID] = device
+	return nil
+}
+
+// GetOnvifDevice returns the stored ONVIF identity for a camera.
+func (m *Memory) GetOnvifDevice(ctx context.Context, cameraID string) (model.OnvifDevice, bool, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return model.OnvifDevice{}, false, nil
+	}
+	device, ok := state.onvifDevices[cameraID]
+	if !ok || device.TenantID != tenantOf(ctx) {
+		return model.OnvifDevice{}, false, nil
+	}
+	return device, true, nil
+}
+
+// DeleteOnvifDevice removes stored ONVIF metadata for a camera.
+func (m *Memory) DeleteOnvifDevice(ctx context.Context, cameraID string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return false, nil
+	}
+	device, ok := state.onvifDevices[cameraID]
+	if !ok || device.TenantID != tenantOf(ctx) {
+		return false, nil
+	}
+	delete(state.onvifDevices, cameraID)
+	return true, nil
+}
+
+// ListGB28181Devices returns the tenant's GB28181 stream bindings.
+func (m *Memory) ListGB28181Devices(ctx context.Context) ([]model.GB28181Device, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return []model.GB28181Device{}, nil
+	}
+	tenant := tenantOf(ctx)
+	out := make([]model.GB28181Device, 0, len(state.gbDevices))
+	for _, device := range state.gbDevices {
+		if device.TenantID == tenant {
+			out = append(out, device)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].UpdatedAt.Equal(out[j].UpdatedAt) {
+			return out[i].ID < out[j].ID
+		}
+		return out[i].UpdatedAt.After(out[j].UpdatedAt)
+	})
+	return out, nil
+}
+
+// SaveGB28181Device upserts by (tenant, camera, app, stream).
+func (m *Memory) SaveGB28181Device(ctx context.Context, device model.GB28181Device) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, true)
+	device.TenantID = tenantOf(ctx)
+	for id, existing := range state.gbDevices {
+		if existing.TenantID == device.TenantID && existing.CameraID == device.CameraID &&
+			existing.App == device.App && existing.Stream == device.Stream {
+			device.ID = id
+			device.CreatedAt = existing.CreatedAt
+		}
+	}
+	state.gbDevices[device.ID] = device
+	return nil
+}
+
+// DeleteGB28181Device removes one binding.
+func (m *Memory) DeleteGB28181Device(ctx context.Context, id string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return false, nil
+	}
+	device, ok := state.gbDevices[id]
+	if !ok || device.TenantID != tenantOf(ctx) {
+		return false, nil
+	}
+	delete(state.gbDevices, id)
+	return true, nil
 }

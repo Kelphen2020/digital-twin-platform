@@ -1,4 +1,4 @@
-# 基于视频监控系统的数字孪生安防平台（P0 → P55）
+# 基于视频监控系统的数字孪生安防平台（P0 → P56）
 
 > 一个**可直接运行**的视频监控数字孪生平台开源实现：检测数据接入 → 规则引擎 → 三维态势一张图 →
 > 告警处置/工单/值班/巡检 → 多租户隔离 → 可观测性，全链路端到端验证。
@@ -13,10 +13,10 @@
 | 快速索引 | 内容 |
 |---|---|
 | 文档地图 | [`docs/README_MAP.md`](docs/README_MAP.md)（所有文档的分组索引） |
-| 里程碑索引 | [`docs/MILESTONES.md`](docs/MILESTONES.md)（P0→P55 契约文档导航） |
+| 里程碑索引 | [`docs/MILESTONES.md`](docs/MILESTONES.md)（P0→P56 契约文档导航） |
 | 当前状态 | `make smoke` **263/263 PASS**（内存 + PostgreSQL 双跑）；`go test ./...` 全绿；覆盖率 **64.8%**（门禁 62%，含 PG 阶段 72%） |
 | API 规模 | **93 个** REST/WS 端点、19 张表、17 个幂等迁移 |
-| 验收记录 | [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md)（P0–P55 逐阶段真实输出） |
+| 验收记录 | [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md)（P0–P56 逐阶段真实输出） |
 | 安全须知 | [`SECURITY.md`](SECURITY.md)（**部署前必读**：替换默认密钥/口令、启用 HTTPS） |
 | 贡献指南 | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
 | 许可协议 | [MIT](LICENSE) |
@@ -55,7 +55,7 @@ make smoke               # 263 项端到端回归（约 2 分钟）
 make obs-up              # Prometheus :9090 + Grafana :3000（看板/告警）
 ```
 
-## 里程碑速览（P0 → P55）
+## 里程碑速览（P0 → P56）
 
 | 阶段 | 主题 |
 |---|---|
@@ -92,6 +92,7 @@ make obs-up              # Prometheus :9090 + Grafana :3000（看板/告警）
 | P53 | 视频接入网关 v1（相机源配置、ffmpeg → HLS 重发布、探测/状态/启停 + 前端「视频接入」） |
 | P54 | 视频巡逻（1/4/9/16 分屏、预设轮巡序列/停留时长、自动轮播、大屏模式） |
 | P55 | 录像与回放（ffmpeg 分段录制、录像索引、时间轴/倍速/逐帧、事件前后 N 秒回放） |
+| P56 | ONVIF / GB28181 接入（SOAP 探测/WS-Discovery、ZLMediaKit 流绑定、「接入」页签） |
 
 完整逐轮记录见 [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md) 与 [`docs/MILESTONES.md`](docs/MILESTONES.md)。
 
@@ -106,13 +107,13 @@ make obs-up              # Prometheus :9090 + Grafana :3000（看板/告警）
 | 模拟器 | Python 3 标准库（无第三方依赖） |
 | 部署 | Docker Compose + Nginx（含 TLS 配置） |
 
-## 已知限制（现状，P55）
+## 已知限制（现状，P56）
 
 完整缺口审计见 [`docs/GAP_ANALYSIS.md`](docs/GAP_ANALYSIS.md)，逐阶段路线见 [`docs/ROADMAP_P53_P69.md`](docs/ROADMAP_P53_P69.md)。
 
 | 缺口 | 说明 |
 |---|---|
-| 视频接入 | P53 支持 RTSP/HLS/文件/测试源 → ffmpeg → HLS；P54 分屏巡逻；P55 分段录制/回放；**尚未**联调物理摄像机、ONVIF/GB28181 与 WebRTC（P56） |
+| 视频接入 | P53 网关 + P54 分屏巡逻 + P55 录制回放 + P56 ONVIF 探测/GB28181（外部 ZLM 适配）已就绪；**尚未**联调物理摄像机、真实 WVP/ZLM 与 WebRTC |
 | 真实 AI 推理 | 检测结果仍由模拟器按 HTTP 契约推送；真实推理接入见 P57 |
 | 真实三维资产 | 示例 glTF 模型；BIM/CAD/正射影像导入与 LOD 见 P68 |
 | 生产环境验证 | 本机与 CI 验证；K8s/Helm、HA、等保见 P64–P65 |

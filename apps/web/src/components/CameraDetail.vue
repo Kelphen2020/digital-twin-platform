@@ -9,6 +9,7 @@ import type { CameraSourceProtocol, CameraStatus, MediaProbeResult, MediaStatusI
 import CalibrationDialog from './CalibrationDialog.vue'
 import CameraRulesPanel from './CameraRulesPanel.vue'
 import CameraVideo from './CameraVideo.vue'
+import OnvifConnect from './OnvifConnect.vue'
 import RecordingPlayer from './RecordingPlayer.vue'
 
 const {
@@ -471,6 +472,7 @@ async function saveCameraInfo(): Promise<void> {
             清除源
           </button>
         </div>
+        <OnvifConnect :camera-id="selectedCamera.id" @applied="() => void loadMediaStatus()" />
       </details>
     </div>
 

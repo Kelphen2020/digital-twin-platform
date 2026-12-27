@@ -499,6 +499,75 @@ export async function fetchRecordingStatus(): Promise<import('./types').Recordin
   return requestJson<import('./types').RecordingStatusResponse>('/api/recordings/status')
 }
 
+// ---------------- P56：ONVIF / GB28181 适配 ----------------
+
+/** POST /api/onvif/probe — 探测 ONVIF 设备（设备信息 + 媒体 profile + 脱敏 RTSP 地址）。 */
+export async function onvifProbe(payload: {
+  endpoint: string
+  username?: string
+  password?: string
+}): Promise<import('./types').OnvifProbeResult> {
+  return requestJson<import('./types').OnvifProbeResult>('/api/onvif/probe', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+/** POST /api/onvif/discover — WS-Discovery 局域网扫描。 */
+export async function onvifDiscover(timeoutSeconds = 2): Promise<{ items: import('./types').DiscoveredOnvifDevice[] }> {
+  return requestJson('/api/onvif/discover', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ timeout_seconds: timeoutSeconds }),
+  })
+}
+
+/** POST /api/cameras/{id}/onvif/apply — 探测并把选中 profile 的 RTSP 采纳为相机源。 */
+export async function onvifApply(
+  cameraId: string,
+  payload: { endpoint: string; username?: string; password?: string; profile_token?: string },
+): Promise<{ camera: Camera; media?: import('./types').MediaStatusItem; onvif?: import('./types').OnvifDeviceRecord; warning?: string }> {
+  return requestJson(`/api/cameras/${encodeURIComponent(cameraId)}/onvif/apply`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+/** GET /api/cameras/{id}/onvif — 上次成功接入的 ONVIF 设备元数据。 */
+export async function fetchCameraOnvif(cameraId: string): Promise<{ item: import('./types').OnvifDeviceRecord }> {
+  return requestJson(`/api/cameras/${encodeURIComponent(cameraId)}/onvif`)
+}
+
+/** GET /api/gb28181/streams — 外部 GB28181 媒体网关的直播流列表。 */
+export async function fetchGB28181Streams(): Promise<{ items: import('./types').GB28181Stream[]; total: number }> {
+  return requestJson('/api/gb28181/streams')
+}
+
+/** POST /api/gb28181/import — 把网关流绑定到相机并采纳为视频源。 */
+export async function importGB28181Stream(payload: {
+  camera_id: string
+  app: string
+  stream: string
+}): Promise<{ camera: Camera; device: import('./types').GB28181Device; warning?: string }> {
+  return requestJson('/api/gb28181/import', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+/** GET /api/gb28181/devices — 已绑定的 GB28181 流。 */
+export async function fetchGB28181Devices(): Promise<{ items: import('./types').GB28181Device[] }> {
+  return requestJson('/api/gb28181/devices')
+}
+
+/** DELETE /api/gb28181/devices/{id} — 删除一条绑定（不影响相机当前视频源）。 */
+export async function deleteGB28181Device(id: string): Promise<{ ok: boolean }> {
+  return requestJson(`/api/gb28181/devices/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
 /** GET /api/events?limit=N → 按发生时间倒序的事件列表。 */
 export async function fetchEvents(limit = 100): Promise<EventListResponse> {
   const data = await requestJson<EventListResponse>(`/api/events?limit=${limit}`)

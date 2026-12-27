@@ -57,6 +57,12 @@ type Config struct {
 	RecordingSegmentSeconds     int
 	RecordingRetentionHours     int
 	RecordingIndexSeconds       int
+	OnvifTimeoutSeconds         int
+	OnvifDiscoverySeconds       int
+	GB28181MediaAPI             string
+	GB28181MediaSecret          string
+	GB28181RTSPBase             string
+	GB28181TimeoutSeconds       int
 	OverviewCacheSeconds        int
 	ExportPresignSeconds        int
 	ExportDownloadTokenSeconds  int
@@ -115,6 +121,12 @@ func Load() Config {
 		RecordingSegmentSeconds:     envInt("RECORDING_SEGMENT_SECONDS", 60),
 		RecordingRetentionHours:     envInt("RECORDING_RETENTION_HOURS", 72),
 		RecordingIndexSeconds:       envInt("RECORDING_INDEX_SECONDS", 10),
+		OnvifTimeoutSeconds:         envInt("ONVIF_TIMEOUT_SECONDS", 6),
+		OnvifDiscoverySeconds:       envInt("ONVIF_DISCOVERY_SECONDS", 2),
+		GB28181MediaAPI:             env("GB28181_MEDIA_API", ""),
+		GB28181MediaSecret:          env("GB28181_MEDIA_SECRET", ""),
+		GB28181RTSPBase:             env("GB28181_RTSP_BASE", ""),
+		GB28181TimeoutSeconds:       envInt("GB28181_TIMEOUT_SECONDS", 5),
 		OverviewCacheSeconds:        envInt("OVERVIEW_CACHE_SECONDS", 5),
 		ExportPresignSeconds:        envInt("EXPORT_PRESIGN_SECONDS", 600),
 		ExportDownloadTokenSeconds:  envInt("EXPORT_DOWNLOAD_TOKEN_SECONDS", 300),

@@ -1,4 +1,4 @@
-# 里程碑索引（P0 → P55）
+# 里程碑索引（P0 → P56）
 
 每个阶段都有独立契约文档、验收记录与提交；本页是快速导航。
 
@@ -36,6 +36,7 @@
 | P53 | 视频接入网关 v1（真实源 → ffmpeg → HLS） | `docs/API_P53.md` |
 | P54 | 视频巡逻（分屏/轮巡预设/大屏模式） | `docs/API_P54.md` |
 | P55 | 录像与回放（分段录制/索引/事件回放） | `docs/API_P55.md` |
+| P56 | ONVIF / GB28181 设备接入适配 | `docs/API_P56.md` |
 
 ## 验收与运维文档
 
@@ -46,7 +47,7 @@
 | `docs/OPERATIONS.md` | 部署/备份恢复/升级/排障/错误语义约定 |
 | `docs/PERFORMANCE.md` | 压测矩阵与调优建议 |
 | `docs/CI.md` | CI 流水线、质量门禁、本地等价脚本 |
-| `docs/API_P8.md` … `docs/API_P55.md` | 各阶段 API 增量契约 |
+| `docs/API_P8.md` … `docs/API_P56.md` | 各阶段 API 增量契约 |
 | `docs/GAP_ANALYSIS.md` | 对照方案的缺口审计（2026-12-27） |
 | `docs/ROADMAP_P53_P69.md` | P53→P69 后续开发路线与完成定义 |
 | `docs/screenshots/` | 各阶段界面截图 |

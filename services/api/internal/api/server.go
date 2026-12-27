@@ -29,9 +29,11 @@ import (
 	"digital-twin-platform/api/internal/auth"
 	"digital-twin-platform/api/internal/bus"
 	"digital-twin-platform/api/internal/calib"
+	"digital-twin-platform/api/internal/gb28181"
 	"digital-twin-platform/api/internal/media"
 	"digital-twin-platform/api/internal/metrics"
 	"digital-twin-platform/api/internal/model"
+	"digital-twin-platform/api/internal/onvif"
 	"digital-twin-platform/api/internal/realtime"
 	"digital-twin-platform/api/internal/recording"
 	"digital-twin-platform/api/internal/rules"
@@ -49,46 +51,50 @@ type Server struct {
 	ingestToken string
 	started     time.Time
 
-	settingsMu           sync.RWMutex
-	notify               model.NotificationSettings
-	escalation           model.EscalationSettings
-	notifyMu             sync.Mutex
-	notifySilence        map[string]time.Time
-	rotationMu           sync.Mutex
-	rotation             map[string]int
-	bus                  *bus.Bus
-	site                 model.Site
-	trackSample          int
-	loginMu              sync.Mutex
-	loginFailures        map[string]loginFailure
-	loginMax             int
-	loginLockout         time.Duration
-	refreshTTL           time.Duration
-	ingestRateMu         sync.Mutex
-	ingestRates          map[string]*RateLimiter
-	rateStore            store.RateStore
-	exports              *exportStore
-	replicaID            string
-	exportHeartbeat      int
-	overviewCache        *overviewCache
-	exportPresignTTL     time.Duration
-	media                *media.Gateway
-	hlsDir               string
-	legacyHLS            string
-	recorder             *recording.Recorder
-	recordingDir         string
-	recordingRetention   time.Duration
-	recordingIndexEvery  time.Duration
-	downloadTokens       *downloadTokenStore
-	archive              *archiveSettings
-	lastArchive          []archiveResult
-	ingestFallbackURL    string
-	ingestClient         *http.Client
-	patrolPendingTimeout time.Duration
-	patrolRunningTimeout time.Duration
-	trackSequence        atomic.Uint64
-	ingestLimiter        *RateLimiter
-	maxBodyBytes         int64
+	settingsMu            sync.RWMutex
+	notify                model.NotificationSettings
+	escalation            model.EscalationSettings
+	notifyMu              sync.Mutex
+	notifySilence         map[string]time.Time
+	rotationMu            sync.Mutex
+	rotation              map[string]int
+	bus                   *bus.Bus
+	site                  model.Site
+	trackSample           int
+	loginMu               sync.Mutex
+	loginFailures         map[string]loginFailure
+	loginMax              int
+	loginLockout          time.Duration
+	refreshTTL            time.Duration
+	ingestRateMu          sync.Mutex
+	ingestRates           map[string]*RateLimiter
+	rateStore             store.RateStore
+	exports               *exportStore
+	replicaID             string
+	exportHeartbeat       int
+	overviewCache         *overviewCache
+	exportPresignTTL      time.Duration
+	media                 *media.Gateway
+	hlsDir                string
+	legacyHLS             string
+	recorder              *recording.Recorder
+	recordingDir          string
+	recordingRetention    time.Duration
+	recordingIndexEvery   time.Duration
+	onvifClient           *onvif.Client
+	onvifDiscoveryTimeout time.Duration
+	onvifDiscoveryTarget  string
+	gbAdapter             *gb28181.Adapter
+	downloadTokens        *downloadTokenStore
+	archive               *archiveSettings
+	lastArchive           []archiveResult
+	ingestFallbackURL     string
+	ingestClient          *http.Client
+	patrolPendingTimeout  time.Duration
+	patrolRunningTimeout  time.Duration
+	trackSequence         atomic.Uint64
+	ingestLimiter         *RateLimiter
+	maxBodyBytes          int64
 }
 
 type userContextKey struct{}
@@ -149,6 +155,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/video-wall/presets/{id}", s.handleDeleteVideoWallPreset)
 	mux.HandleFunc("GET /api/media/status", s.handleMediaStatus)
 	mux.HandleFunc("POST /api/media/probe", s.handleProbeMedia)
+	mux.HandleFunc("POST /api/onvif/probe", s.handleOnvifProbe)
+	mux.HandleFunc("POST /api/onvif/discover", s.handleOnvifDiscover)
+	mux.HandleFunc("POST /api/cameras/{id}/onvif/apply", s.handleOnvifApply)
+	mux.HandleFunc("GET /api/cameras/{id}/onvif", s.handleGetCameraOnvif)
+	mux.HandleFunc("GET /api/gb28181/streams", s.handleGB28181Streams)
+	mux.HandleFunc("POST /api/gb28181/import", s.handleGB28181Import)
+	mux.HandleFunc("GET /api/gb28181/devices", s.handleGB28181Devices)
+	mux.HandleFunc("DELETE /api/gb28181/devices/{id}", s.handleGB28181Delete)
 	mux.HandleFunc("PUT /api/cameras/{id}/recording", s.handleSetCameraRecording)
 	mux.HandleFunc("GET /api/recordings", s.handleListRecordings)
 	mux.HandleFunc("GET /api/recordings/status", s.handleRecordingStatus)

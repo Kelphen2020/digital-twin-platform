@@ -222,6 +222,8 @@ func (p *Postgres) DeleteTenant(ctx context.Context, id string) (map[string]int,
 		{"refresh_tokens", `SELECT count(*) FROM refresh_tokens WHERE tenant_id=$1`, `DELETE FROM refresh_tokens WHERE tenant_id=$1`},
 		{"video_wall_presets", `SELECT count(*) FROM video_wall_presets WHERE tenant_id=$1`, `DELETE FROM video_wall_presets WHERE tenant_id=$1`},
 		{"recording_segments", `SELECT count(*) FROM recording_segments WHERE tenant_id=$1`, `DELETE FROM recording_segments WHERE tenant_id=$1`},
+		{"camera_onvif_devices", `SELECT count(*) FROM camera_onvif_devices WHERE tenant_id=$1`, `DELETE FROM camera_onvif_devices WHERE tenant_id=$1`},
+		{"gb28181_devices", `SELECT count(*) FROM gb28181_devices WHERE tenant_id=$1`, `DELETE FROM gb28181_devices WHERE tenant_id=$1`},
 		{"patrol_executions", `SELECT count(*) FROM patrol_executions WHERE tenant_id=$1`, `DELETE FROM patrol_executions WHERE tenant_id=$1`},
 		{"patrol_schedules", `SELECT count(*) FROM patrol_schedules WHERE tenant_id=$1`, `DELETE FROM patrol_schedules WHERE tenant_id=$1`},
 		{"patrol_routes", `SELECT count(*) FROM patrol_routes WHERE tenant_id=$1`, `DELETE FROM patrol_routes WHERE tenant_id=$1`},
@@ -2110,4 +2112,95 @@ func (p *Postgres) DeleteRecordingSegmentsBefore(ctx context.Context, before tim
 		}
 	}
 	return removed, nil
+}
+
+// ---- P56.0: ONVIF / GB28181 metadata ---------------------------------------
+
+// SaveOnvifDevice upserts the last probed ONVIF identity for a camera.
+func (p *Postgres) SaveOnvifDevice(ctx context.Context, device model.OnvifDevice) error {
+	_, err := p.pool.Exec(ctx, `
+        INSERT INTO camera_onvif_devices (tenant_id, camera_id, endpoint, manufacturer, model, firmware_version,
+            serial_number, hardware_id, profile_token, profile_name, stream_uri, updated_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+        ON CONFLICT (tenant_id, camera_id) DO UPDATE SET
+            endpoint=EXCLUDED.endpoint, manufacturer=EXCLUDED.manufacturer, model=EXCLUDED.model,
+            firmware_version=EXCLUDED.firmware_version, serial_number=EXCLUDED.serial_number,
+            hardware_id=EXCLUDED.hardware_id, profile_token=EXCLUDED.profile_token,
+            profile_name=EXCLUDED.profile_name, stream_uri=EXCLUDED.stream_uri, updated_at=EXCLUDED.updated_at`,
+		tenantOf(ctx), device.CameraID, device.Endpoint, device.Manufacturer, device.Model,
+		device.FirmwareVersion, device.SerialNumber, device.HardwareID, device.ProfileToken,
+		device.ProfileName, device.StreamURI, device.UpdatedAt)
+	return err
+}
+
+// GetOnvifDevice returns the stored ONVIF identity for a camera.
+func (p *Postgres) GetOnvifDevice(ctx context.Context, cameraID string) (model.OnvifDevice, bool, error) {
+	var device model.OnvifDevice
+	err := p.pool.QueryRow(ctx, `
+        SELECT tenant_id, camera_id, endpoint, manufacturer, model, firmware_version, serial_number,
+               hardware_id, profile_token, profile_name, stream_uri, updated_at
+          FROM camera_onvif_devices WHERE tenant_id=$1 AND camera_id=$2`, tenantOf(ctx), cameraID).
+		Scan(&device.TenantID, &device.CameraID, &device.Endpoint, &device.Manufacturer, &device.Model,
+			&device.FirmwareVersion, &device.SerialNumber, &device.HardwareID, &device.ProfileToken,
+			&device.ProfileName, &device.StreamURI, &device.UpdatedAt)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return model.OnvifDevice{}, false, nil
+		}
+		return model.OnvifDevice{}, false, err
+	}
+	return device, true, nil
+}
+
+// DeleteOnvifDevice removes stored ONVIF metadata for a camera.
+func (p *Postgres) DeleteOnvifDevice(ctx context.Context, cameraID string) (bool, error) {
+	tag, err := p.pool.Exec(ctx, `DELETE FROM camera_onvif_devices WHERE tenant_id=$1 AND camera_id=$2`, tenantOf(ctx), cameraID)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+// ListGB28181Devices returns the tenant's GB28181 stream bindings, newest first.
+func (p *Postgres) ListGB28181Devices(ctx context.Context) ([]model.GB28181Device, error) {
+	rows, err := p.pool.Query(ctx, `
+        SELECT id, camera_id, camera_code, device_id, channel_id, app, stream, source_uri, created_at, updated_at, tenant_id
+          FROM gb28181_devices WHERE tenant_id=$1 ORDER BY updated_at DESC, id`, tenantOf(ctx))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]model.GB28181Device, 0, 8)
+	for rows.Next() {
+		var device model.GB28181Device
+		if scanErr := rows.Scan(&device.ID, &device.CameraID, &device.CameraCode, &device.DeviceID,
+			&device.ChannelID, &device.App, &device.Stream, &device.SourceURI, &device.CreatedAt,
+			&device.UpdatedAt, &device.TenantID); scanErr != nil {
+			return nil, scanErr
+		}
+		out = append(out, device)
+	}
+	return out, rows.Err()
+}
+
+// SaveGB28181Device upserts by (tenant, camera, app, stream).
+func (p *Postgres) SaveGB28181Device(ctx context.Context, device model.GB28181Device) error {
+	_, err := p.pool.Exec(ctx, `
+        INSERT INTO gb28181_devices (id, tenant_id, camera_id, camera_code, device_id, channel_id, app, stream, source_uri, created_at, updated_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+        ON CONFLICT (tenant_id, camera_id, app, stream) DO UPDATE SET
+            camera_code=EXCLUDED.camera_code, device_id=EXCLUDED.device_id, channel_id=EXCLUDED.channel_id,
+            source_uri=EXCLUDED.source_uri, updated_at=EXCLUDED.updated_at`,
+		device.ID, tenantOf(ctx), device.CameraID, device.CameraCode, device.DeviceID, device.ChannelID,
+		device.App, device.Stream, device.SourceURI, device.CreatedAt, device.UpdatedAt)
+	return err
+}
+
+// DeleteGB28181Device removes one binding.
+func (p *Postgres) DeleteGB28181Device(ctx context.Context, id string) (bool, error) {
+	tag, err := p.pool.Exec(ctx, `DELETE FROM gb28181_devices WHERE id=$1 AND tenant_id=$2`, id, tenantOf(ctx))
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
 }

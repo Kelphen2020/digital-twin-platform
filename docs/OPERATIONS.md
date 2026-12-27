@@ -75,6 +75,57 @@ curl -s -X POST localhost:8080/api/admin/archive/restore \
   -d '{"key":"event-archive-default-20261212T082444Z"}'
 ```
 
+### 2.3 媒体接入、巡逻与录像（P53–P56）
+
+**环境变量**
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `MEDIA_DIR` / `MEDIA_LEGACY_HLS` | `data/media` / `../../apps/web/public/hls` | ffmpeg 网关 HLS 输出 / 旧演示流回退目录 |
+| `FFMPEG_BIN` / `FFPROBE_BIN` | ffmpeg / ffprobe | 缺失时网关/录像/探测自动降级 |
+| `RECORDINGS_DIR` | `data/recordings` | MP4 录像分段根目录（`<cameraID>/<UTC>.mp4`） |
+| `RECORDING_SEGMENT_SECONDS` | 60 | 单段时长（测试环境可设 4） |
+| `RECORDING_RETENTION_HOURS` | 72 | 自动清理阈值（0=不自动清理） |
+| `RECORDING_INDEX_SECONDS` | 10 | 扫描并索引新分段的周期 |
+| `ONVIF_TIMEOUT_SECONDS` / `ONVIF_DISCOVERY_SECONDS` | 6 / 2 | ONVIF 请求 / WS-Discovery 默认超时 |
+| `GB28181_MEDIA_API` | 空（关闭） | ZLMediaKit HTTP API 基址，例如 `http://127.0.0.1:8080` |
+| `GB28181_MEDIA_SECRET` | 空 | ZLMediaKit `api.secret` |
+| `GB28181_RTSP_BASE` | `rtsp://127.0.0.1:554` | 对外可达的 RTSP 基址（拼 `/<app>/<stream>`） |
+| `GB28181_TIMEOUT_SECONDS` | 5 | 访问媒体网关超时 |
+
+**ONVIF 相机接入**
+
+1. 相机详情 →「视频接入」→「ONVIF 接入」，填写 `http://<相机IP>/onvif/device_service` + ONVIF 账号密码；
+2. 点「ONVIF 探测」→ 显示厂商/型号/固件/SN 与媒体 profile 列表（RTSP 地址脱敏）；
+3. 选择 profile →「接入所选 profile」→ 平台把 RTSP（含凭据）写入相机源、启动 ffmpeg 网关、保存设备元数据；
+4. 需要发现设备时：侧栏「接入」→「扫描 ONVIF 设备」（UDP 3702 组播；跨网段/被拦截时手工填地址）。
+   接口：`POST /api/onvif/probe`、`POST /api/onvif/discover`、`POST /api/cameras/{id}/onvif/apply`、
+   `GET /api/cameras/{id}/onvif`。
+
+**GB28181（外部信令/媒体网关）**
+
+平台**不内置信令栈**：请部署 [WVP-GB28181-pro](https://github.com/648540858/wvp-GB28181-pro)（注册/心跳/目录/点播/云台/回放）
++ [ZLMediaKit](https://github.com/ZLMediaKit/ZLMediaKit)（媒体），按各自文档完成 GB28181 接入与 ZLM `api.secret` 配置；
+然后设置 `GB28181_MEDIA_API`（ZLM HTTP）、`GB28181_MEDIA_SECRET`、`GB28181_RTSP_BASE` 并重启 API。
+
+1. 在 WVP/上级平台对设备发起点播（INVITE），ZLMediaKit 出现 `app/stream` 流；
+2. 平台侧栏「接入」→「刷新流与绑定」→ 选择相机 →「绑定并开流」；
+3. 平台把 `RTSPBase/app/stream` 采纳为相机源并启动 ffmpeg 网关（后续分屏/录像/回放复用）。
+
+排障：`GET /api/gb28181/streams` 返回 503 → 未配置或 API 不可达；`502 gb28181_gateway_error` → 看 ZLM 返回的 `msg`（常见为 secret 错误）。
+流名编号按 `<20位device>_<20位channel>` 规则解析；非标准命名 device_id 留空但流仍可绑定。
+
+**录像与回放（P55）**
+
+- 开启：相机详情 →「视频接入」→「启用录像」（需先配置视频源）；
+- 查看：相机详情头部「录像」（最近 24h）或事件详情「录像回放」（告警前后 10s/30s 自动定位）；
+- 清理：`POST /api/recordings/purge`（admin，`{before?}` 缺省用保留期）；`retention=0` 时需显式 `before`；
+- 注意：录像会转码写盘，长时间开启大量相机请评估磁盘与 CPU（当前无磁盘配额保护）。
+
+**视频巡逻/分屏（P54）**
+
+侧栏「巡逻」：1/4/9/16 分屏；选相机序列保存为预设（布局/停留时长/自动轮播）；「大屏模式」全屏覆盖层。
+
 ### 2.1 多副本产物存储（P44）
 
 默认导出产物写在本地 `EXPORT_DIR`。多副本部署有两种共享方式：

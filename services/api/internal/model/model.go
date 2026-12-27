@@ -617,3 +617,36 @@ type RecordingSegment struct {
 	SizeBytes       int64     `json:"size_bytes"`
 	CreatedAt       time.Time `json:"created_at"`
 }
+
+// OnvifDevice is the last successfully probed ONVIF identity of a camera
+// (P56.0). StreamURI is stored redacted — credentials stay in camera.source_url.
+type OnvifDevice struct {
+	TenantID        string    `json:"tenant_id,omitempty"`
+	CameraID        string    `json:"camera_id"`
+	Endpoint        string    `json:"endpoint"`
+	Manufacturer    string    `json:"manufacturer"`
+	Model           string    `json:"model"`
+	FirmwareVersion string    `json:"firmware_version"`
+	SerialNumber    string    `json:"serial_number"`
+	HardwareID      string    `json:"hardware_id"`
+	ProfileToken    string    `json:"profile_token"`
+	ProfileName     string    `json:"profile_name"`
+	StreamURI       string    `json:"stream_uri"`
+	UpdatedAt       time.Time `json:"updated_at"`
+}
+
+// GB28181Device binds a stream discovered at an external GB28181 media gateway
+// to a platform camera (P56.0).
+type GB28181Device struct {
+	TenantID   string    `json:"tenant_id,omitempty"`
+	ID         string    `json:"id"`
+	CameraID   string    `json:"camera_id"`
+	CameraCode string    `json:"camera_code,omitempty"`
+	DeviceID   string    `json:"device_id"`
+	ChannelID  string    `json:"channel_id"`
+	App        string    `json:"app"`
+	Stream     string    `json:"stream"`
+	SourceURI  string    `json:"source_uri"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}

@@ -14,6 +14,7 @@ import OfflineBanner from './components/OfflineBanner.vue'
 import OrdersPanel from './components/OrdersPanel.vue'
 import PatrolPanel from './components/PatrolPanel.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
+import IntegrationPanel from './components/IntegrationPanel.vue'
 import StatsPanel from './components/StatsPanel.vue'
 import VideoWallPanel from './components/VideoWallPanel.vue'
 import ToastHost from './components/ToastHost.vue'
@@ -179,6 +180,15 @@ watch(isAuthenticated, (authenticated) => {
             巡逻
           </button>
           <button
+            class="sidebar-tab"
+            :class="{ active: state.sidebarTab === 'integrations' }"
+            role="tab"
+            :aria-selected="state.sidebarTab === 'integrations'"
+            @click="setSidebarTab('integrations')"
+          >
+            接入
+          </button>
+          <button
             v-if="isAdmin"
             class="sidebar-tab"
             :class="{ active: state.sidebarTab === 'overview' }"
@@ -261,6 +271,7 @@ watch(isAuthenticated, (authenticated) => {
         <EventFeed v-if="state.sidebarTab === 'events'" />
         <StatsPanel v-else-if="state.sidebarTab === 'stats'" />
         <VideoWallPanel v-else-if="state.sidebarTab === 'wall'" />
+        <IntegrationPanel v-else-if="state.sidebarTab === 'integrations'" />
         <OverviewPanel v-else-if="state.sidebarTab === 'overview' && isAdmin" />
         <OrdersPanel v-else-if="state.sidebarTab === 'orders'" />
         <DutyPanel v-else-if="state.sidebarTab === 'duty'" />
