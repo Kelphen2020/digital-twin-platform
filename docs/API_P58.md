@@ -80,6 +80,10 @@ verdict(false_positive|confirmed) / actor / note / created_at`；索引 `(tenant
   替换基础 `confidence_threshold`；格式非法/越界 → 400。`confirm_frames=1` 且 `min_track_seconds=0` 时行为
   与旧版完全一致。
 
+**向后兼容**：`PUT /api/cameras/{id}/rules` 对 **缺失** 的 P58 字段保留已存值（而不是重置为 0），
+不存在旧规则时用默认值填充（`confirm_frames=1, confirm_window_seconds=10`）。这样旧客户端（例如
+`scripts/smoke.sh` 的规则保存/恢复）不会清掉已调好的误报治理字段；要显式清零必须显式传 0/[]。
+
 **前端**：相机详情 → 规则配置（`CameraRulesPanel`）新增「误报治理」区块：多帧确认/确认窗口/最短轨迹/最小·最大
 面积输入 + 时段阈值行增删。
 
@@ -103,6 +107,8 @@ verdict(false_positive|confirmed) / actor / note / created_at`；索引 `(tenant
 | 终态保护 | ✅ 误报事件 ack/close 均 409；重复标记误报 409 |
 | 浏览器 E2E | ✅ 事件详情点「标记误报」→ 填备注 → 确认 → 状态徽标「误报」+ 说明条 + 处置动作「标记误报 admin」+ 事件流显示「误报」；治理页展示磁贴/表/建议/反馈；规则配置弹窗出现新字段（截图） |
 | 截图 | `docs/screenshots/p58-event-false-positive.png`、`p58-governance.png`、`p58-rules-modal.png` |
+| **修复的真实缺陷 1** | `scripts/smoke.sh` 旧版规则保存/恢复 payload 不含 P58 字段 → `confirm_frames` / `time_thresholds` 等被归零。（阈值 0.6 是 smoke 显式恢复的默认值，属其设计行为。）修复：`PUT rules` 对**缺失**新字段保留已存值；补旧版 payload 兼容测试 | 实测旧版 payload 后 P58 字段保留 |
+| **修复的真实缺陷 2** | 若相机已配置多帧确认/时段阈值，smoke 的单次注入断言会失败（0.99 阈值被时段 0.85 覆盖；确认帧不足不出事件）。修复：smoke 开始前保存全部相机完整规则并临时禁用 P58 约束（confirm_frames=1 / min_track=0 / box=0 / time_thresholds=[]），cleanup 中恢复原规则 | `confirm_frames=3` 等配置下 `make smoke` **263/263**，跑完后字段原样恢复 |
 | 回归 | `go test ./...`、`golangci-lint`、`pnpm typecheck/lint/build`、`make smoke` 263/263、CI 6 job |
 | CI 无 ffmpeg 模拟 | ✅ 总覆盖率 **63.6%**（门禁 62%） |
 

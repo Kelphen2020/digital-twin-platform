@@ -351,6 +351,23 @@ func TestRulesPutP58Fields(t *testing.T) {
 		t.Fatalf("rules get: %d %s", status, body)
 	}
 
+	// Backward compatibility: an older client that omits the P58 fields must not
+	// reset them (scripts/smoke.sh used to clobber confirm_frames/time_thresholds).
+	status, body = authorized(t, http.MethodPut, ts.URL+"/api/cameras/cam_001/rules", admin, map[string]any{
+		"confidence_threshold": 0.7, "dedupe_seconds": 5,
+		"enabled_classes": []string{"person", "vehicle", "intrusion", "smoke", "no_helmet"}, "roi": nil,
+	})
+	if status != http.StatusOK {
+		t.Fatalf("legacy put rules: %d %s", status, body)
+	}
+	if err := json.Unmarshal(body, &saved); err != nil {
+		t.Fatalf("decode legacy rules: %v", err)
+	}
+	if saved.ConfirmFrames != 3 || saved.ConfirmWindowSeconds != 15 || saved.MinTrackSeconds != 2.5 ||
+		saved.MinBoxArea != 0.01 || saved.MaxBoxArea != 0.5 || len(saved.TimeThresholds) != 1 {
+		t.Fatalf("legacy payload must preserve P58 rule fields: %+v", saved)
+	}
+
 	bad := []map[string]any{
 		{"confidence_threshold": 0.6, "dedupe_seconds": 5, "confirm_frames": 21},
 		{"confidence_threshold": 0.6, "dedupe_seconds": 5, "min_box_area": 0.6, "max_box_area": 0.2},

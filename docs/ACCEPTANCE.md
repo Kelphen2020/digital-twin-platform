@@ -2157,7 +2157,9 @@ SKIP  smoke (postgres)  (--quick)
 | 规则校验 | confirm_frames 0–20、confirm_window 0–600、min_track 0–300、min/max box 0–1 且 min≤max、time HH:MM + threshold 0–1、≤24 条 | `TestRulesPutP58Fields` |
 | PostgreSQL | `TestPostgresGovernance`：规则 JSONB/新列、review/false_positive、反馈、最新反馈优先统计、窗口隔离、重复运行幂等 | PostGIS 16 实跑 |
 | 前端 | 事件详情「转待复核 / 标记误报 / 确认有效」+ 误报/待复核提示；「治理」页签（磁贴、统计表、建议、应用、反馈列表）；规则配置弹窗新字段 | 浏览器 E2E + 截图 |
-| 修复 | PG 测试窗口复用导致重复运行累计（用唯一 event_type + 固定历史窗口） | 连续两次 PG 套件全通过 |
+| 修复 1 | PG 测试窗口复用导致重复运行累计（用唯一 event_type + 固定历史窗口） | 连续两次 PG 套件全通过 |
+| 修复 2（真实缺陷） | `scripts/smoke.sh` 旧版规则保存/恢复 payload 不含 P58 字段 → confirm_frames / time_thresholds 被归零（阈值 0.6 是 smoke 显式恢复默认，属设计行为） | `PUT rules` 改为对缺失字段保留已存值 + 旧版 payload 兼容测试 |
+| 修复 3（真实缺陷） | 相机配置了多帧确认/时段阈值后，smoke 的单次注入断言失败（0.99 被时段 0.85 覆盖、确认帧不足） | smoke 增加保存/临时禁用/恢复 P58 约束的隔离；`confirm_frames=3` 下 smoke **263/263** 且字段恢复 |
 
 ## 207. 已知限制（P58.0）
 

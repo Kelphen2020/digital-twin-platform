@@ -203,6 +203,64 @@ P16_ROUTE_IDS_FILE="$TMP/p16_route_ids.txt"
 P16_SCHEDULE_IDS_FILE="$TMP/p16_schedule_ids.txt"
 P16_PENDING_IDS_FILE="$TMP/p16_pending_ids.txt"
 
+# P58 governance isolation: save every camera's full rules (including the P58
+# fields: confirm_frames / confirm_window_seconds / min_track_seconds /
+# min_box_area / max_box_area / time_thresholds) and temporarily disable those
+# constraints so smoke's immediate-event assertions stay deterministic.
+GOV_RULES_DIR="$TMP/gov-rules"
+neutralize_governance_rules() {
+  mkdir -p "$GOV_RULES_DIR"
+  local ids id file payload code
+  ids="$(python3 -c 'import json, sys
+try:
+    items = json.load(open(sys.argv[1])).get("items") or []
+except Exception:
+    items = []
+print(" ".join(str(cam.get("id")) for cam in items if isinstance(cam, dict) and cam.get("id")))' "$TMP/cameras.json" 2>/dev/null || true)"
+  for id in $ids; do
+    file="$GOV_RULES_DIR/$id.json"
+    code="$(http_get "/api/cameras/$id/rules" "$admin_token")"
+    [ "$code" = "200" ] || continue
+    cp "$TMP/body.json" "$file" 2>/dev/null || true
+    payload="$(python3 - "$file" <<'PY'
+import json, sys
+try:
+    rules = json.load(open(sys.argv[1]))
+except Exception:
+    rules = {}
+if not isinstance(rules, dict):
+    rules = {}
+print(json.dumps({
+    "confidence_threshold": rules.get("confidence_threshold", 0.6),
+    "dedupe_seconds": rules.get("dedupe_seconds", 5),
+    "enabled_classes": rules.get("enabled_classes") or
+        ["person", "vehicle", "intrusion", "smoke", "no_helmet"],
+    "roi": rules.get("roi"),
+    "confirm_frames": 1,
+    "confirm_window_seconds": 10,
+    "min_track_seconds": 0,
+    "min_box_area": 0,
+    "max_box_area": 0,
+    "time_thresholds": [],
+}))
+PY
+)"
+    http_put_json "/api/cameras/$id/rules" "$payload" "$admin_token" >/dev/null
+  done
+}
+
+restore_governance_rules() {
+  local file id
+  for file in "$GOV_RULES_DIR"/*.json; do
+    [ -f "$file" ] || continue
+    id="${file##*/}"
+    id="${id%.json}"
+    curl -s -o /dev/null -m 3 -X PUT -H 'Content-Type: application/json' \
+      -H "Authorization: Bearer $admin_token" --data "$(cat "$file")" \
+      "$API_BASE/api/cameras/$id/rules" 2>/dev/null || true
+  done
+}
+
 cleanup() {
   if [ -n "${WS_RECEIVER_PID:-}" ]; then
     kill -TERM "$WS_RECEIVER_PID" 2>/dev/null || true
@@ -337,6 +395,7 @@ print(" ".join(str(cam.get("id")) for cam in items if isinstance(cam, dict) and 
           "$API_BASE/api/duty/groups/$p8_gid" 2>/dev/null || true
       done < "$TMP/p8_deactivated_groups.txt"
     fi
+    restore_governance_rules
   fi
   rm -rf "$TMP"
 }
@@ -908,6 +967,9 @@ PY
 fi
 
 cp "$TMP/body.json" "$TMP/cameras.json" 2>/dev/null || true
+# P58: snapshot governance rules and disable multi-frame/track/box/time-window
+# constraints for the duration of smoke (restored in cleanup()).
+neutralize_governance_rules
 cam1_id="$(camera_id_for CAM-001)"
 cam2_id="$(camera_id_for CAM-002)"
 cam3_id="$(camera_id_for CAM-003)"

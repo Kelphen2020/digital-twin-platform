@@ -2058,11 +2058,26 @@ func (s *Server) handleGetRules(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handlePutRules(w http.ResponseWriter, r *http.Request) {
 	cameraID := r.PathValue("id")
-	var rules model.CameraRules
-	if err := json.NewDecoder(r.Body).Decode(&rules); err != nil {
+	body, readErr := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if readErr != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", "invalid JSON body")
 		return
 	}
+	var rules model.CameraRules
+	if err := json.Unmarshal(body, &rules); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid JSON body")
+		return
+	}
+	// P58 backward compatibility: older clients (e.g. scripts/smoke.sh) send only
+	// the classic fields; an omitted new field must preserve the stored value
+	// instead of silently resetting the governance rules to zero.
+	var raw map[string]json.RawMessage
+	_ = json.Unmarshal(body, &raw)
+	fallback := model.DefaultCameraRules(cameraID)
+	if existing, getErr := s.store.GetCameraRules(r.Context(), cameraID); getErr == nil {
+		fallback = existing
+	}
+	applyMissingP58RuleFields(&rules, fallback, raw)
 	if err := validateRules(&rules); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
@@ -3843,4 +3858,27 @@ func cors(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// applyMissingP58RuleFields copies P58 fields from fallback when the request
+// body did not mention them (backward compatibility for older clients).
+func applyMissingP58RuleFields(rules *model.CameraRules, fallback model.CameraRules, raw map[string]json.RawMessage) {
+	if _, ok := raw["confirm_frames"]; !ok {
+		rules.ConfirmFrames = fallback.ConfirmFrames
+	}
+	if _, ok := raw["confirm_window_seconds"]; !ok {
+		rules.ConfirmWindowSeconds = fallback.ConfirmWindowSeconds
+	}
+	if _, ok := raw["min_track_seconds"]; !ok {
+		rules.MinTrackSeconds = fallback.MinTrackSeconds
+	}
+	if _, ok := raw["min_box_area"]; !ok {
+		rules.MinBoxArea = fallback.MinBoxArea
+	}
+	if _, ok := raw["max_box_area"]; !ok {
+		rules.MaxBoxArea = fallback.MaxBoxArea
+	}
+	if _, ok := raw["time_thresholds"]; !ok {
+		rules.TimeThresholds = fallback.TimeThresholds
+	}
 }
