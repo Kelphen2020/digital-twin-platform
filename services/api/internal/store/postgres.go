@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"digital-twin-platform/api/internal/model"
+	"digital-twin-platform/api/internal/quality"
 )
 
 //go:embed migrations/*.sql
@@ -224,6 +225,9 @@ func (p *Postgres) DeleteTenant(ctx context.Context, id string) (map[string]int,
 		{"recording_segments", `SELECT count(*) FROM recording_segments WHERE tenant_id=$1`, `DELETE FROM recording_segments WHERE tenant_id=$1`},
 		{"event_feedback", `SELECT count(*) FROM event_feedback WHERE tenant_id=$1`, `DELETE FROM event_feedback WHERE tenant_id=$1`},
 		{"event_snapshots", `SELECT count(*) FROM event_snapshots WHERE tenant_id=$1`, `DELETE FROM event_snapshots WHERE tenant_id=$1`},
+		{"camera_quality_checks", `SELECT count(*) FROM camera_quality_checks WHERE tenant_id=$1`, `DELETE FROM camera_quality_checks WHERE tenant_id=$1`},
+		{"camera_maintenance", `SELECT count(*) FROM camera_maintenance WHERE tenant_id=$1`, `DELETE FROM camera_maintenance WHERE tenant_id=$1`},
+		{"device_tickets", `SELECT count(*) FROM device_tickets WHERE tenant_id=$1`, `DELETE FROM device_tickets WHERE tenant_id=$1`},
 		{"playbook_runs", `SELECT count(*) FROM playbook_runs WHERE tenant_id=$1`, `DELETE FROM playbook_runs WHERE tenant_id=$1`},
 		{"playbooks", `SELECT count(*) FROM playbooks WHERE tenant_id=$1`, `DELETE FROM playbooks WHERE tenant_id=$1`},
 		{"camera_onvif_devices", `SELECT count(*) FROM camera_onvif_devices WHERE tenant_id=$1`, `DELETE FROM camera_onvif_devices WHERE tenant_id=$1`},
@@ -2749,4 +2753,253 @@ func (p *Postgres) ListEventSnapshots(ctx context.Context) ([]model.EventSnapsho
 		out = append(out, snap)
 	}
 	return out, rows.Err()
+}
+
+// ---- P61.0: device operations ----------------------------------------------
+
+const maintenanceSelect = `SELECT camera_id, tenant_id, camera_type, vendor, model, serial, install_date,
+       warranty_until, last_maintenance_at, maintenance_interval_days, contact, note, updated_at FROM camera_maintenance`
+
+func scanMaintenance(row rowScanner) (model.CameraMaintenance, error) {
+	var item model.CameraMaintenance
+	err := row.Scan(&item.CameraID, &item.TenantID, &item.CameraType, &item.Vendor, &item.Model, &item.Serial,
+		&item.InstallDate, &item.WarrantyUntil, &item.LastMaintenanceAt, &item.MaintenanceIntervalDays,
+		&item.Contact, &item.Note, &item.UpdatedAt)
+	return item, err
+}
+
+// GetCameraMaintenance returns one camera's maintenance profile.
+func (p *Postgres) GetCameraMaintenance(ctx context.Context, cameraID string) (model.CameraMaintenance, bool, error) {
+	item, err := scanMaintenance(p.pool.QueryRow(ctx, maintenanceSelect+` WHERE camera_id=$1 AND tenant_id=$2`, cameraID, tenantOf(ctx)))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return model.CameraMaintenance{}, false, nil
+		}
+		return model.CameraMaintenance{}, false, err
+	}
+	return item, true, nil
+}
+
+// ListCameraMaintenance returns all maintenance profiles of the tenant.
+func (p *Postgres) ListCameraMaintenance(ctx context.Context) ([]model.CameraMaintenance, error) {
+	rows, err := p.pool.Query(ctx, maintenanceSelect+` WHERE tenant_id=$1 ORDER BY camera_id`, tenantOf(ctx))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]model.CameraMaintenance, 0, 8)
+	for rows.Next() {
+		item, scanErr := scanMaintenance(rows)
+		if scanErr != nil {
+			return nil, scanErr
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+
+// UpsertCameraMaintenance stores or replaces a camera maintenance profile.
+func (p *Postgres) UpsertCameraMaintenance(ctx context.Context, maintenance model.CameraMaintenance) error {
+	_, err := p.pool.Exec(ctx, `
+        INSERT INTO camera_maintenance (camera_id, tenant_id, camera_type, vendor, model, serial, install_date,
+            warranty_until, last_maintenance_at, maintenance_interval_days, contact, note, updated_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,now())
+        ON CONFLICT (camera_id) DO UPDATE SET
+            tenant_id=EXCLUDED.tenant_id, camera_type=EXCLUDED.camera_type, vendor=EXCLUDED.vendor,
+            model=EXCLUDED.model, serial=EXCLUDED.serial, install_date=EXCLUDED.install_date,
+            warranty_until=EXCLUDED.warranty_until, last_maintenance_at=EXCLUDED.last_maintenance_at,
+            maintenance_interval_days=EXCLUDED.maintenance_interval_days, contact=EXCLUDED.contact,
+            note=EXCLUDED.note, updated_at=now()`,
+		maintenance.CameraID, tenantOf(ctx), maintenance.CameraType, maintenance.Vendor, maintenance.Model,
+		maintenance.Serial, maintenance.InstallDate, maintenance.WarrantyUntil, maintenance.LastMaintenanceAt,
+		maintenance.MaintenanceIntervalDays, maintenance.Contact, maintenance.Note)
+	return err
+}
+
+const qualityCheckSelect = `SELECT id, tenant_id, camera_id, camera_code, status, score, source, issues, metrics, sample_content_type, created_at`
+
+func scanQualityCheck(row rowScanner, withSample bool) (model.QualityCheck, error) {
+	var check model.QualityCheck
+	var issuesJSON, metricsJSON []byte
+	var hasSample bool
+	dest := []any{&check.ID, &check.TenantID, &check.CameraID, &check.CameraCode, &check.Status, &check.Score,
+		&check.Source, &issuesJSON, &metricsJSON, &check.SampleContentType, &check.CreatedAt}
+	if withSample {
+		dest = append(dest, &hasSample, &check.Sample)
+	} else {
+		dest = append(dest, &hasSample)
+	}
+	if err := row.Scan(dest...); err != nil {
+		return model.QualityCheck{}, err
+	}
+	if len(issuesJSON) > 0 {
+		_ = json.Unmarshal(issuesJSON, &check.Issues)
+	}
+	if len(metricsJSON) > 0 {
+		_ = json.Unmarshal(metricsJSON, &check.Metrics)
+	}
+	if check.Issues == nil {
+		check.Issues = []quality.Issue{}
+	}
+	check.HasSample = hasSample
+	return check, nil
+}
+
+// CreateQualityCheck appends one image-quality diagnostic result.
+func (p *Postgres) CreateQualityCheck(ctx context.Context, check model.QualityCheck) error {
+	issuesJSON, err := json.Marshal(check.Issues)
+	if err != nil {
+		return err
+	}
+	if check.Issues == nil {
+		issuesJSON = []byte("[]")
+	}
+	metricsJSON, err := json.Marshal(check.Metrics)
+	if err != nil {
+		return err
+	}
+	var sample any
+	if len(check.Sample) > 0 {
+		sample = check.Sample
+	}
+	_, err = p.pool.Exec(ctx, `
+        INSERT INTO camera_quality_checks (id, tenant_id, camera_id, camera_code, status, score, source, issues, metrics, sample, sample_content_type, created_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+		check.ID, tenantOf(ctx), check.CameraID, check.CameraCode, check.Status, check.Score, check.Source,
+		issuesJSON, metricsJSON, sample, check.SampleContentType, check.CreatedAt)
+	return err
+}
+
+// ListQualityChecks returns checks newest first (without sample bytes).
+func (p *Postgres) ListQualityChecks(ctx context.Context, filter QualityCheckFilter) ([]model.QualityCheck, error) {
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	query := qualityCheckSelect + `, (sample IS NOT NULL) FROM camera_quality_checks WHERE tenant_id=$1`
+	args := []any{tenantOf(ctx)}
+	if filter.CameraID != "" {
+		args = append(args, filter.CameraID)
+		query += fmt.Sprintf(` AND camera_id=$%d`, len(args))
+	}
+	args = append(args, limit)
+	query += fmt.Sprintf(` ORDER BY created_at DESC, id DESC LIMIT $%d`, len(args))
+	rows, err := p.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]model.QualityCheck, 0, 16)
+	for rows.Next() {
+		check, scanErr := scanQualityCheck(rows, false)
+		if scanErr != nil {
+			return nil, scanErr
+		}
+		check.Sample = nil
+		out = append(out, check)
+	}
+	return out, rows.Err()
+}
+
+// GetQualityCheck returns one check including its sample bytes.
+func (p *Postgres) GetQualityCheck(ctx context.Context, id string) (model.QualityCheck, bool, error) {
+	check, err := scanQualityCheck(p.pool.QueryRow(ctx, qualityCheckSelect+`, (sample IS NOT NULL), sample FROM camera_quality_checks WHERE id=$1 AND tenant_id=$2`, id, tenantOf(ctx)), true)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return model.QualityCheck{}, false, nil
+		}
+		return model.QualityCheck{}, false, err
+	}
+	return check, true, nil
+}
+
+const deviceTicketSelect = `SELECT id, tenant_id, camera_id, camera_code, category, severity, title, description, status, assignee, source_ref, created_by, created_at, updated_at, closed_at FROM device_tickets`
+
+func scanDeviceTicket(row rowScanner) (model.DeviceTicket, error) {
+	var ticket model.DeviceTicket
+	err := row.Scan(&ticket.ID, &ticket.TenantID, &ticket.CameraID, &ticket.CameraCode, &ticket.Category,
+		&ticket.Severity, &ticket.Title, &ticket.Description, &ticket.Status, &ticket.Assignee,
+		&ticket.SourceRef, &ticket.CreatedBy, &ticket.CreatedAt, &ticket.UpdatedAt, &ticket.ClosedAt)
+	return ticket, err
+}
+
+// CreateDeviceTicket appends a device fault ticket.
+func (p *Postgres) CreateDeviceTicket(ctx context.Context, ticket model.DeviceTicket) error {
+	_, err := p.pool.Exec(ctx, `
+        INSERT INTO device_tickets (id, tenant_id, camera_id, camera_code, category, severity, title, description, status, assignee, source_ref, created_by, created_at, updated_at, closed_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+		ticket.ID, tenantOf(ctx), ticket.CameraID, ticket.CameraCode, ticket.Category, ticket.Severity,
+		ticket.Title, ticket.Description, ticket.Status, ticket.Assignee, ticket.SourceRef, ticket.CreatedBy,
+		ticket.CreatedAt, ticket.UpdatedAt, ticket.ClosedAt)
+	return err
+}
+
+// GetDeviceTicket returns one ticket.
+func (p *Postgres) GetDeviceTicket(ctx context.Context, id string) (model.DeviceTicket, bool, error) {
+	ticket, err := scanDeviceTicket(p.pool.QueryRow(ctx, deviceTicketSelect+` WHERE id=$1 AND tenant_id=$2`, id, tenantOf(ctx)))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return model.DeviceTicket{}, false, nil
+		}
+		return model.DeviceTicket{}, false, err
+	}
+	return ticket, true, nil
+}
+
+// ListDeviceTickets returns tickets newest first, optionally filtered.
+func (p *Postgres) ListDeviceTickets(ctx context.Context, filter DeviceTicketFilter) ([]model.DeviceTicket, error) {
+	query := deviceTicketSelect + ` WHERE tenant_id=$1`
+	args := []any{tenantOf(ctx)}
+	if filter.Status != "" {
+		args = append(args, filter.Status)
+		query += fmt.Sprintf(` AND status=$%d`, len(args))
+	}
+	if filter.CameraID != "" {
+		args = append(args, filter.CameraID)
+		query += fmt.Sprintf(` AND camera_id=$%d`, len(args))
+	}
+	if len(filter.CameraIDs) > 0 {
+		args = append(args, filter.CameraIDs)
+		query += fmt.Sprintf(` AND camera_id = ANY($%d)`, len(args))
+	}
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > 500 {
+		limit = 500
+	}
+	args = append(args, limit)
+	query += fmt.Sprintf(` ORDER BY created_at DESC, id DESC LIMIT $%d`, len(args))
+	rows, err := p.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]model.DeviceTicket, 0, 16)
+	for rows.Next() {
+		ticket, scanErr := scanDeviceTicket(rows)
+		if scanErr != nil {
+			return nil, scanErr
+		}
+		out = append(out, ticket)
+	}
+	return out, rows.Err()
+}
+
+// UpdateDeviceTicket replaces an existing ticket.
+func (p *Postgres) UpdateDeviceTicket(ctx context.Context, ticket model.DeviceTicket) (bool, error) {
+	tag, err := p.pool.Exec(ctx, `
+        UPDATE device_tickets SET camera_code=$2, category=$3, severity=$4, title=$5, description=$6, status=$7,
+            assignee=$8, source_ref=$9, updated_at=$10, closed_at=$11
+        WHERE id=$1 AND tenant_id=$12`,
+		ticket.ID, ticket.CameraCode, ticket.Category, ticket.Severity, ticket.Title, ticket.Description,
+		ticket.Status, ticket.Assignee, ticket.SourceRef, ticket.UpdatedAt, ticket.ClosedAt, tenantOf(ctx))
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
 }

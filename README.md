@@ -1,4 +1,4 @@
-# 基于视频监控系统的数字孪生安防平台（P0 → P60）
+# 基于视频监控系统的数字孪生安防平台（P0 → P61）
 
 > 一个**可直接运行**的视频监控数字孪生平台开源实现：检测数据接入 → 规则引擎 → 三维态势一张图 →
 > 告警处置/工单/值班/巡检 → 多租户隔离 → 可观测性，全链路端到端验证。
@@ -13,10 +13,10 @@
 | 快速索引 | 内容 |
 |---|---|
 | 文档地图 | [`docs/README_MAP.md`](docs/README_MAP.md)（所有文档的分组索引） |
-| 里程碑索引 | [`docs/MILESTONES.md`](docs/MILESTONES.md)（P0→P60 契约文档导航） |
+| 里程碑索引 | [`docs/MILESTONES.md`](docs/MILESTONES.md)（P0→P61 契约文档导航） |
 | 当前状态 | `make smoke` **263/263 PASS**（内存 + PostgreSQL 双跑）；`go test ./...` 全绿；覆盖率 **64.8%**（门禁 62%，含 PG 阶段 72%） |
 | API 规模 | **93 个** REST/WS 端点、19 张表、17 个幂等迁移 |
-| 验收记录 | [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md)（P0–P60 逐阶段真实输出） |
+| 验收记录 | [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md)（P0–P61 逐阶段真实输出） |
 | 安全须知 | [`SECURITY.md`](SECURITY.md)（**部署前必读**：替换默认密钥/口令、启用 HTTPS） |
 | 贡献指南 | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
 | 许可协议 | [MIT](LICENSE) |
@@ -55,7 +55,7 @@ make smoke               # 263 项端到端回归（约 2 分钟）
 make obs-up              # Prometheus :9090 + Grafana :3000（看板/告警）
 ```
 
-## 里程碑速览（P0 → P60）
+## 里程碑速览（P0 → P61）
 
 | 阶段 | 主题 |
 |---|---|
@@ -97,6 +97,7 @@ make obs-up              # Prometheus :9090 + Grafana :3000（看板/告警）
 | P58 | 误报治理（待复核/误报状态与反馈闭环、误报率统计、多帧/轨迹/面积/时段规则、自适应阈值建议） |
 | P59 | 告警联动预案（触发条件 + JSON DAG 动作、拓扑并行执行、重试/容错、审计、预案编排 UI） |
 | P60 | 目标检索增强（事件属性、结构化搜索、快照+以图搜图、轨迹/同行人分析、检索 UI） |
+| P61 | 设备运维（在线率看板、ffmpeg 图像质量诊断、录像完整性、维保到期提醒、设备故障工单） |
 
 完整逐轮记录见 [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md) 与 [`docs/MILESTONES.md`](docs/MILESTONES.md)。
 
@@ -111,7 +112,7 @@ make obs-up              # Prometheus :9090 + Grafana :3000（看板/告警）
 | 模拟器 | Python 3 标准库（无第三方依赖） |
 | 部署 | Docker Compose + Nginx（含 TLS 配置） |
 
-## 已知限制（现状，P60）
+## 已知限制（现状，P61）
 
 完整缺口审计见 [`docs/GAP_ANALYSIS.md`](docs/GAP_ANALYSIS.md)，逐阶段路线见 [`docs/ROADMAP_P53_P69.md`](docs/ROADMAP_P53_P69.md)。
 
@@ -121,6 +122,7 @@ make obs-up              # Prometheus :9090 + Grafana :3000（看板/告警）
 | AI 推理 | P57 新增可运行本地 CPU 推理服务（motion 启发式默认；yolo 可选）；**未装真实训练模型**、未测 mAP（外部依赖） |
 | 联动预案 | P59 内置 notify/webhook/order/replay 四类动作；上墙/广播/门禁经通用 Webhook 对接外部适配器（无厂商 SDK）；编排为表单+连线非拖拽画布；自动触发仅 ingest 路径 |
 | 目标检索 | P60 使用轻量 dHash+颜色直方图（非深度 ReID/属性模型）；颜色为 bbox 均值启发式；快照存 DB bytea、人工上传；q 为 ILIKE；同行仅同相机、依赖 track_id/世界坐标 |
+| 设备运维 | P61 图像质量为阈值启发式（非 ML、单帧）；实时诊断依赖 ffmpeg/HLS 且不改 camera.status、无定时任务；录像完整性仅元数据覆盖；维保提醒手动；设备工单独立于事件工单 |
 | 真实三维资产 | 示例 glTF 模型；BIM/CAD/正射影像导入与 LOD 见 P68 |
 | 生产环境验证 | 本机与 CI 验证；K8s/Helm、HA、等保见 P64–P65 |
 | 可观测性闭环 | Prometheus 规则与看板已验证；Alertmanager 通知通道见 P64 |

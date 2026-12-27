@@ -946,7 +946,7 @@ export interface ReplayFeedItem {
   receivedAt: number
 }
 
-export type SidebarTab = 'events' | 'stats' | 'orders' | 'duty' | 'settings' | 'audit' | 'bus' | 'users' | 'tenant' | 'overview' | 'wall' | 'integrations' | 'governance' | 'playbooks' | 'search'
+export type SidebarTab = 'events' | 'stats' | 'orders' | 'duty' | 'settings' | 'audit' | 'bus' | 'users' | 'tenant' | 'overview' | 'wall' | 'integrations' | 'governance' | 'playbooks' | 'search' | 'ops'
 
 /** GET /api/tenants/{id}/overview 的响应（P37.0 内嵌运维面板）。 */
 export interface TenantOverview {
@@ -1373,4 +1373,152 @@ export interface TrackSummary {
   end_y: number
   end_z: number
   distance_m: number
+}
+
+
+/** P61：图像质量诊断问题。 */
+export interface QualityIssue {
+  code: string
+  severity: 'warning' | 'failed' | string
+  message: string
+}
+
+export interface QualityMetrics {
+  width: number
+  height: number
+  brightness: number
+  contrast: number
+  sharpness: number
+  color_cast: number
+  cast_color?: string
+  red_mean?: number
+  green_mean?: number
+  blue_mean?: number
+  uniform_ratio?: number
+  bright_ratio?: number
+}
+
+export interface QualityCheckItem {
+  id: string
+  camera_id: string
+  camera_code?: string
+  status: 'ok' | 'warning' | 'failed' | string
+  score: number
+  source: 'live' | 'upload' | string
+  issues: QualityIssue[]
+  metrics: QualityMetrics
+  has_sample: boolean
+  sample_content_type?: string
+  created_at: string
+}
+
+export interface CameraMaintenanceRecord {
+  camera_id: string
+  camera_code?: string
+  camera_name?: string
+  area_id?: string
+  camera_type: string
+  vendor: string
+  model: string
+  serial: string
+  install_date?: string | null
+  warranty_until?: string | null
+  last_maintenance_at?: string | null
+  maintenance_interval_days: number
+  contact: string
+  note: string
+  updated_at?: string
+  computed?: {
+    warranty_status: string
+    days_to_warranty?: number
+    maintenance_status: string
+    next_maintenance_at?: string
+    days_to_maintenance?: number
+  }
+}
+
+export interface QualityDigest {
+  check_id: string
+  status: string
+  score: number
+  created_at: string
+  issues: string[]
+}
+
+export interface OpsCameraRow {
+  camera_id: string
+  code: string
+  name: string
+  area_id: string
+  area_name?: string
+  status: string
+  camera_type: string
+  source_protocol?: string
+  record_enabled: boolean
+  latest_quality: QualityDigest | null
+  recording_status: string
+  recording_coverage_rate: number
+  maintenance_status: string
+  warranty_status: string
+  open_tickets: number
+}
+
+export interface OpsOverview {
+  generated_at: string
+  days: number
+  cameras: { total: number; online: number; offline: number; degraded: number; online_rate: number }
+  by_area: { area_id: string; area_name?: string; total: number; online: number; offline: number; degraded: number; quality_failed?: number; online_rate: number }[]
+  by_type: { camera_type: string; total: number; online: number; online_rate: number }[]
+  quality: { checked: number; ok: number; warning: number; failed: number; last_check_at?: string | null }
+  recording: Record<string, unknown>
+  maintenance: Record<string, number>
+  tickets: { open: number; in_progress: number; resolved: number; closed: number; total: number; critical_open: number; by_category: Record<string, number> }
+  camera_items: OpsCameraRow[]
+}
+
+export interface DeviceTicket {
+  id: string
+  camera_id: string
+  camera_code?: string
+  category: string
+  severity: string
+  title: string
+  description: string
+  status: string
+  assignee: string
+  source_ref?: string
+  created_by: string
+  created_at: string
+  updated_at: string
+  closed_at?: string | null
+}
+
+export interface RecordingGap {
+  from: string
+  to: string
+  seconds: number
+}
+
+export interface RecordingCameraIntegrity {
+  camera_id: string
+  camera_code: string
+  camera_name?: string
+  record_enabled: boolean
+  segments: number
+  coverage_seconds: number
+  expected_seconds: number
+  coverage_rate: number
+  gaps: RecordingGap[]
+  status: string
+}
+
+export interface RecordingIntegrity {
+  from: string
+  to: string
+  hours: number
+  gap_seconds: number
+  cameras: RecordingCameraIntegrity[]
+  totals: Record<string, unknown>
+  tickets_created?: number
+  tickets?: DeviceTicket[]
 }

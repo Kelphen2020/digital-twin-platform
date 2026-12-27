@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"digital-twin-platform/api/internal/model"
+	"digital-twin-platform/api/internal/quality"
 )
 
 // ErrNotFound is the canonical not-found sentinel, aliased to model so that
@@ -135,6 +136,17 @@ type Store interface {
 	AddRecordingSegment(ctx context.Context, segment model.RecordingSegment) (bool, error)
 	DeleteRecordingSegment(ctx context.Context, id string) (bool, error)
 	DeleteRecordingSegmentsBefore(ctx context.Context, before time.Time) ([]model.RecordingSegment, error)
+	// P61.0 device operations: maintenance, quality checks, device tickets.
+	GetCameraMaintenance(ctx context.Context, cameraID string) (model.CameraMaintenance, bool, error)
+	ListCameraMaintenance(ctx context.Context) ([]model.CameraMaintenance, error)
+	UpsertCameraMaintenance(ctx context.Context, maintenance model.CameraMaintenance) error
+	CreateQualityCheck(ctx context.Context, check model.QualityCheck) error
+	ListQualityChecks(ctx context.Context, filter QualityCheckFilter) ([]model.QualityCheck, error)
+	GetQualityCheck(ctx context.Context, id string) (model.QualityCheck, bool, error)
+	CreateDeviceTicket(ctx context.Context, ticket model.DeviceTicket) error
+	GetDeviceTicket(ctx context.Context, id string) (model.DeviceTicket, bool, error)
+	ListDeviceTickets(ctx context.Context, filter DeviceTicketFilter) ([]model.DeviceTicket, error)
+	UpdateDeviceTicket(ctx context.Context, ticket model.DeviceTicket) (bool, error)
 	// P60.0 search: structured event search, snapshots, descriptors.
 	SearchEvents(ctx context.Context, filter EventSearchFilter) ([]model.Event, int, error)
 	UpsertEventSnapshot(ctx context.Context, snapshot model.EventSnapshot) error
@@ -198,6 +210,9 @@ type memoryState struct {
 	playbooks     map[string]model.Playbook
 	playbookRuns  []model.PlaybookRun
 	snapshots     map[string]model.EventSnapshot
+	maintenance   map[string]model.CameraMaintenance
+	qualityChecks []model.QualityCheck
+	deviceTickets []model.DeviceTicket
 }
 
 // Memory is the in-memory Store used without a database.
@@ -255,6 +270,7 @@ func newMemoryState() *memoryState {
 		gbDevices:     make(map[string]model.GB28181Device),
 		playbooks:     make(map[string]model.Playbook),
 		snapshots:     make(map[string]model.EventSnapshot),
+		maintenance:   make(map[string]model.CameraMaintenance),
 	}
 }
 
@@ -2555,4 +2571,214 @@ func jsonString(value any) string {
 		return ""
 	}
 	return string(encoded)
+}
+
+// ---- P61.0: device operations ----------------------------------------------
+
+// QualityCheckFilter narrows quality-check listings.
+type QualityCheckFilter struct {
+	CameraID string
+	Limit    int
+}
+
+// DeviceTicketFilter narrows device-ticket listings.
+type DeviceTicketFilter struct {
+	Status    string
+	CameraID  string
+	CameraIDs []string
+	Limit     int
+}
+
+// GetCameraMaintenance returns one camera's maintenance profile.
+func (m *Memory) GetCameraMaintenance(ctx context.Context, cameraID string) (model.CameraMaintenance, bool, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return model.CameraMaintenance{}, false, nil
+	}
+	item, ok := state.maintenance[cameraID]
+	if !ok || item.TenantID != tenantOf(ctx) {
+		return model.CameraMaintenance{}, false, nil
+	}
+	return item, true, nil
+}
+
+// ListCameraMaintenance returns all maintenance profiles of the tenant.
+func (m *Memory) ListCameraMaintenance(ctx context.Context) ([]model.CameraMaintenance, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return []model.CameraMaintenance{}, nil
+	}
+	tenant := tenantOf(ctx)
+	out := make([]model.CameraMaintenance, 0, len(state.maintenance))
+	for _, item := range state.maintenance {
+		if item.TenantID == tenant {
+			out = append(out, item)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CameraID < out[j].CameraID })
+	return out, nil
+}
+
+// UpsertCameraMaintenance stores or replaces a camera maintenance profile.
+func (m *Memory) UpsertCameraMaintenance(ctx context.Context, maintenance model.CameraMaintenance) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, true)
+	maintenance.TenantID = tenantOf(ctx)
+	if maintenance.UpdatedAt.IsZero() {
+		maintenance.UpdatedAt = time.Now().UTC()
+	}
+	state.maintenance[maintenance.CameraID] = maintenance
+	return nil
+}
+
+// CreateQualityCheck appends one image-quality diagnostic result.
+func (m *Memory) CreateQualityCheck(ctx context.Context, check model.QualityCheck) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, true)
+	check.TenantID = tenantOf(ctx)
+	check.HasSample = len(check.Sample) > 0
+	if check.Issues == nil {
+		check.Issues = []quality.Issue{}
+	}
+	state.qualityChecks = append(state.qualityChecks, check)
+	return nil
+}
+
+// ListQualityChecks returns checks newest first (without sample bytes).
+func (m *Memory) ListQualityChecks(ctx context.Context, filter QualityCheckFilter) ([]model.QualityCheck, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return []model.QualityCheck{}, nil
+	}
+	tenant := tenantOf(ctx)
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	out := make([]model.QualityCheck, 0, limit)
+	for i := len(state.qualityChecks) - 1; i >= 0 && len(out) < limit; i-- {
+		check := state.qualityChecks[i]
+		if check.TenantID != tenant {
+			continue
+		}
+		if filter.CameraID != "" && check.CameraID != filter.CameraID {
+			continue
+		}
+		check.HasSample = len(check.Sample) > 0
+		check.Sample = nil
+		out = append(out, check)
+	}
+	return out, nil
+}
+
+// GetQualityCheck returns one check including its sample bytes.
+func (m *Memory) GetQualityCheck(ctx context.Context, id string) (model.QualityCheck, bool, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return model.QualityCheck{}, false, nil
+	}
+	tenant := tenantOf(ctx)
+	for _, check := range state.qualityChecks {
+		if check.ID == id && check.TenantID == tenant {
+			check.HasSample = len(check.Sample) > 0
+			return check, true, nil
+		}
+	}
+	return model.QualityCheck{}, false, nil
+}
+
+// CreateDeviceTicket appends a device fault ticket.
+func (m *Memory) CreateDeviceTicket(ctx context.Context, ticket model.DeviceTicket) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, true)
+	ticket.TenantID = tenantOf(ctx)
+	state.deviceTickets = append(state.deviceTickets, ticket)
+	return nil
+}
+
+// GetDeviceTicket returns one ticket.
+func (m *Memory) GetDeviceTicket(ctx context.Context, id string) (model.DeviceTicket, bool, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return model.DeviceTicket{}, false, nil
+	}
+	tenant := tenantOf(ctx)
+	for _, ticket := range state.deviceTickets {
+		if ticket.ID == id && ticket.TenantID == tenant {
+			return ticket, true, nil
+		}
+	}
+	return model.DeviceTicket{}, false, nil
+}
+
+// ListDeviceTickets returns tickets newest first, optionally filtered.
+func (m *Memory) ListDeviceTickets(ctx context.Context, filter DeviceTicketFilter) ([]model.DeviceTicket, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return []model.DeviceTicket{}, nil
+	}
+	tenant := tenantOf(ctx)
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > 500 {
+		limit = 500
+	}
+	out := make([]model.DeviceTicket, 0, limit)
+	for i := len(state.deviceTickets) - 1; i >= 0 && len(out) < limit; i-- {
+		ticket := state.deviceTickets[i]
+		if ticket.TenantID != tenant {
+			continue
+		}
+		if filter.Status != "" && ticket.Status != filter.Status {
+			continue
+		}
+		if filter.CameraID != "" && ticket.CameraID != filter.CameraID {
+			continue
+		}
+		if len(filter.CameraIDs) > 0 && !containsString(filter.CameraIDs, ticket.CameraID) {
+			continue
+		}
+		out = append(out, ticket)
+	}
+	return out, nil
+}
+
+// UpdateDeviceTicket replaces an existing ticket.
+func (m *Memory) UpdateDeviceTicket(ctx context.Context, ticket model.DeviceTicket) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return false, nil
+	}
+	tenant := tenantOf(ctx)
+	for i := range state.deviceTickets {
+		if state.deviceTickets[i].ID == ticket.ID && state.deviceTickets[i].TenantID == tenant {
+			ticket.TenantID = tenant
+			ticket.CreatedAt = state.deviceTickets[i].CreatedAt
+			state.deviceTickets[i] = ticket
+			return true, nil
+		}
+	}
+	return false, nil
 }

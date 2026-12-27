@@ -8,6 +8,7 @@
 package media
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -626,4 +627,40 @@ func RedactURL(raw string) string {
 		return scheme + base + "?"
 	}
 	return scheme + base
+}
+
+// GrabFrame captures one JPEG frame from a camera's live HLS playlist (P61.0).
+// It is used by the image-quality diagnostics; callers must ensure the camera
+// source is live (a playlist exists). Returns a descriptive error when ffmpeg
+// is unavailable or the stream cannot be decoded.
+func (g *Gateway) GrabFrame(ctx context.Context, cameraID string) ([]byte, error) {
+	if g.ffmpeg == "" {
+		return nil, errors.New("ffmpeg is not available on this host")
+	}
+	playlist := filepath.Join(g.cfg.HLSRoot, cameraID, "index.m3u8")
+	if _, err := os.Stat(playlist); err != nil {
+		return nil, fmt.Errorf("camera has no live HLS stream (playlist not found): %w", err)
+	}
+	grabCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	args := []string{
+		"-hide_banner", "-loglevel", "error", "-y",
+		"-i", playlist,
+		"-frames:v", "1", "-q:v", "2",
+		"-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1",
+	}
+	cmd := exec.CommandContext(grabCtx, g.ffmpeg, args...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		if errors.Is(grabCtx.Err(), context.DeadlineExceeded) {
+			return nil, errors.New("frame grab timed out")
+		}
+		return nil, fmt.Errorf("ffmpeg frame grab failed: %v: %s", err, lastLogLine(stderr.String()))
+	}
+	if stdout.Len() == 0 {
+		return nil, errors.New("ffmpeg returned no frame")
+	}
+	return stdout.Bytes(), nil
 }

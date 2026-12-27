@@ -3,6 +3,7 @@
 package model
 
 import (
+	"digital-twin-platform/api/internal/quality"
 	"errors"
 	"time"
 )
@@ -831,4 +832,59 @@ type Companion struct {
 	OverlapSeconds float64   `json:"overlap_seconds"`
 	MinDistanceM   float64   `json:"min_distance_m"`
 	MeanDistanceM  float64   `json:"mean_distance_m"`
+}
+
+// CameraMaintenance is the device-maintenance profile of one camera (P61.0).
+// CameraType is one of fixed / ptz / dome / panoramic / other.
+type CameraMaintenance struct {
+	TenantID                string     `json:"tenant_id,omitempty"`
+	CameraID                string     `json:"camera_id"`
+	CameraType              string     `json:"camera_type"`
+	Vendor                  string     `json:"vendor"`
+	Model                   string     `json:"model"`
+	Serial                  string     `json:"serial"`
+	InstallDate             *time.Time `json:"install_date,omitempty"`
+	WarrantyUntil           *time.Time `json:"warranty_until,omitempty"`
+	LastMaintenanceAt       *time.Time `json:"last_maintenance_at,omitempty"`
+	MaintenanceIntervalDays int        `json:"maintenance_interval_days"`
+	Contact                 string     `json:"contact"`
+	Note                    string     `json:"note"`
+	UpdatedAt               time.Time  `json:"updated_at"`
+}
+
+// QualityCheck is one image-quality diagnostic result for a camera (P61.0).
+// Sample holds the analysed frame; it is omitted from JSON/list responses.
+type QualityCheck struct {
+	TenantID          string          `json:"tenant_id,omitempty"`
+	ID                string          `json:"id"`
+	CameraID          string          `json:"camera_id"`
+	CameraCode        string          `json:"camera_code,omitempty"`
+	Status            string          `json:"status"` // ok | warning | failed
+	Score             int             `json:"score"`
+	Source            string          `json:"source"` // live | upload
+	Issues            []quality.Issue `json:"issues"`
+	Metrics           quality.Metrics `json:"metrics"`
+	Sample            []byte          `json:"-"`
+	SampleContentType string          `json:"sample_content_type,omitempty"`
+	HasSample         bool            `json:"has_sample"`
+	CreatedAt         time.Time       `json:"created_at"`
+}
+
+// DeviceTicket is a maintenance / fault work order for a camera (P61.0).
+type DeviceTicket struct {
+	TenantID    string     `json:"tenant_id,omitempty"`
+	ID          string     `json:"id"`
+	CameraID    string     `json:"camera_id"`
+	CameraCode  string     `json:"camera_code,omitempty"`
+	Category    string     `json:"category"` // quality | recording | maintenance | offline | other
+	Severity    string     `json:"severity"` // warning | critical
+	Title       string     `json:"title"`
+	Description string     `json:"description"`
+	Status      string     `json:"status"` // open | in_progress | resolved | closed
+	Assignee    string     `json:"assignee"`
+	SourceRef   string     `json:"source_ref,omitempty"`
+	CreatedBy   string     `json:"created_by"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+	ClosedAt    *time.Time `json:"closed_at,omitempty"`
 }

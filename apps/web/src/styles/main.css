@@ -961,6 +961,7 @@ dd {
 
 .sidebar-tabs {
   display: flex;
+  flex-wrap: wrap;
   flex-shrink: 0;
   gap: 6px;
   padding: 10px 16px 0;
@@ -976,6 +977,7 @@ dd {
   color: var(--text-muted);
   font-size: 12.5px;
   letter-spacing: 0.08em;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -2611,14 +2613,17 @@ dd {
 /* ---------------- 管理员页签（5 个） ---------------- */
 
 .sidebar-tabs.admin-tabs {
-  gap: 2px;
-  padding: 8px 10px 0;
+  flex-wrap: wrap;
+  gap: 0 2px;
+  padding: 6px 10px 0;
 }
 
 .sidebar-tabs.admin-tabs .sidebar-tab {
-  padding: 5px 0;
+  flex: 0 0 auto;
+  padding: 5px 6px;
   font-size: 10.5px;
   letter-spacing: 0;
+  white-space: nowrap;
 }
 
 /* ---------------- 设置面板 ---------------- */
@@ -4824,3 +4829,40 @@ dd {
 .event-snapshot-img { max-width: 100%; max-height: 170px; border-radius: 8px; border: 1px solid rgba(148, 163, 184, 0.25); margin: 3px 0; object-fit: contain; background: #0b1220; }
 .event-companions .gov-table { font-size: 10px; }
 .event-companions .gov-table th, .event-companions .gov-table td { padding: 2px 4px; }
+
+/* ================= P61: device operations ================= */
+.ops-panel { padding: 10px 12px 16px; }
+.ops-head-actions { display: flex; align-items: center; gap: 5px; }
+.ops-head-actions select, .ops-actions select { padding: 2px 4px; font-size: 10px; border-radius: 6px; background: rgba(2, 6, 23, 0.7); color: #e2e8f0; border: 1px solid rgba(148, 163, 184, 0.25); }
+.ops-tiles { display: flex; flex-wrap: wrap; gap: 4px; margin: 5px 0; }
+.ops-tile { flex: 1; min-width: 56px; padding: 4px 6px; border-radius: 7px; background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(148, 163, 184, 0.18); }
+.ops-tile span { display: block; font-size: 9px; color: #94a3b8; }
+.ops-tile strong { font-size: 13px; color: #e2e8f0; }
+.ops-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin: 4px 0; }
+.ops-table { font-size: 10px; }
+.ops-table th, .ops-table td { padding: 2px 4px; }
+.ops-badge { display: inline-block; padding: 0 5px; border-radius: 999px; font-size: 9px; line-height: 15px; }
+.ops-badge.good { background: rgba(34, 197, 94, 0.16); color: #4ade80; }
+.ops-badge.warn { background: rgba(245, 158, 11, 0.16); color: #fbbf24; }
+.ops-badge.bad { background: rgba(239, 68, 68, 0.18); color: #f87171; }
+.ops-badge.muted { background: rgba(148, 163, 184, 0.16); color: #94a3b8; }
+.ops-cam-list { display: flex; flex-direction: column; gap: 4px; }
+.ops-cam-row { padding: 4px 5px; border-radius: 7px; background: rgba(15, 23, 42, 0.5); border: 1px solid rgba(148, 163, 184, 0.16); font-size: 10px; }
+.ops-cam-head, .ops-q-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.ops-cam-head strong { font-size: 11px; color: #e2e8f0; }
+.ops-thumb { max-width: 100%; max-height: 96px; border-radius: 6px; border: 1px solid rgba(148, 163, 184, 0.25); margin: 3px 0; object-fit: contain; background: #0b1220; }
+.ops-thumb-sm { width: 54px; height: 40px; border-radius: 5px; border: 1px solid rgba(148, 163, 184, 0.25); object-fit: cover; flex: 0 0 auto; }
+.ops-q-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+.ops-q-actions label.disabled { opacity: 0.4; pointer-events: none; }
+.ops-history { margin-top: 4px; border-top: 1px dashed rgba(148, 163, 184, 0.2); padding-top: 3px; display: flex; flex-direction: column; gap: 3px; }
+.ops-history-row { display: flex; gap: 5px; align-items: flex-start; font-size: 10px; }
+.ops-ticket-list { display: flex; flex-direction: column; gap: 4px; }
+.ops-ticket { padding: 5px 6px; border-radius: 7px; background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(148, 163, 184, 0.18); font-size: 10px; }
+.ops-ticket-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.ops-ticket-head strong { font-size: 11px; color: #e2e8f0; }
+.ops-ticket p { margin: 2px 0; }
+.ops-ticket-desc { color: #cbd5f5; white-space: pre-line; font-size: 10px; }
+.ops-modal { width: min(680px, 96vw); }
+.ops-modal .rules-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 8px; }
+.ops-modal .rules-grid label { display: flex; flex-direction: column; gap: 2px; font-size: 10px; color: #94a3b8; }
+.ops-modal .rules-grid input, .ops-modal .rules-grid select { padding: 3px 5px; font-size: 11px; border-radius: 6px; background: rgba(2, 6, 23, 0.7); color: #e2e8f0; border: 1px solid rgba(148, 163, 184, 0.25); }

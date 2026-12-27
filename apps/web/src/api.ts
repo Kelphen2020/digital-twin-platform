@@ -644,6 +644,137 @@ export async function applyRulesAdvice(
   })
 }
 
+// ---------------- P61：设备运维 ----------------
+
+export async function fetchOpsOverview(days = 7): Promise<import('./types').OpsOverview> {
+  return requestJson(`/api/ops/overview?days=${days}`)
+}
+
+export async function fetchOpsMaintenance(): Promise<{
+  items: import('./types').CameraMaintenanceRecord[]
+  summary: Record<string, number>
+}> {
+  return requestJson('/api/ops/maintenance')
+}
+
+export async function saveCameraMaintenance(
+  cameraId: string,
+  payload: Record<string, unknown>,
+): Promise<{ item: import('./types').CameraMaintenanceRecord }> {
+  return requestJson(`/api/cameras/${encodeURIComponent(cameraId)}/maintenance`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function fetchOpsTickets(query: { status?: string; cameraId?: string; limit?: number } = {}): Promise<{
+  items: import('./types').DeviceTicket[]
+  total: number
+}> {
+  const params = new URLSearchParams()
+  if (query.status) params.set('status', query.status)
+  if (query.cameraId) params.set('camera_id', query.cameraId)
+  if (query.limit) params.set('limit', String(query.limit))
+  const suffix = params.toString()
+  return requestJson(`/api/ops/tickets${suffix ? `?${suffix}` : ''}`)
+}
+
+export async function createDeviceTicket(payload: {
+  camera_id: string
+  category: string
+  severity?: string
+  title: string
+  description?: string
+  assignee?: string
+}): Promise<{ item: import('./types').DeviceTicket }> {
+  return requestJson('/api/ops/tickets', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function updateDeviceTicket(
+  id: string,
+  payload: { status?: string; assignee?: string; description?: string },
+): Promise<{ item: import('./types').DeviceTicket }> {
+  return requestJson(`/api/ops/tickets/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function fetchQualityChecks(cameraId: string, limit = 20): Promise<{
+  items: import('./types').QualityCheckItem[]
+  total: number
+}> {
+  return requestJson(`/api/cameras/${encodeURIComponent(cameraId)}/quality-checks?limit=${limit}`)
+}
+
+export async function runQualityCheck(
+  cameraId: string,
+  imageBase64?: string,
+): Promise<{
+  check: import('./types').QualityCheckItem
+  ticket?: import('./types').DeviceTicket
+  ticket_created?: boolean
+}> {
+  return requestJson(`/api/cameras/${encodeURIComponent(cameraId)}/quality-check`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(imageBase64 ? { image_base64: imageBase64 } : {}),
+  })
+}
+
+export async function runOpsDiagnostics(cameraIds?: string[]): Promise<{
+  checked: number
+  ok: number
+  warning: number
+  failed: number
+  tickets_created: number
+  errors?: { camera_id: string; error: string }[]
+}> {
+  return requestJson('/api/ops/diagnostics/run', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(cameraIds && cameraIds.length ? { camera_ids: cameraIds } : {}),
+  })
+}
+
+export async function fetchQualitySampleBlob(checkId: string): Promise<Blob> {
+  const response = await fetchWithAuth(`/api/ops/quality/checks/${encodeURIComponent(checkId)}/sample`)
+  if (!response.ok) throw await parseError(response)
+  return response.blob()
+}
+
+export async function fetchRecordingIntegrity(hours = 24, gapSeconds = 90): Promise<import('./types').RecordingIntegrity> {
+  return requestJson(`/api/ops/recording-integrity?hours=${hours}&gap_seconds=${gapSeconds}`)
+}
+
+export async function runRecordingIntegrityCheck(
+  hours = 24,
+  gapSeconds = 90,
+): Promise<import('./types').RecordingIntegrity> {
+  return requestJson('/api/ops/recording-integrity/check', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ hours, gap_seconds: gapSeconds }),
+  })
+}
+
+export async function runMaintenanceReminders(): Promise<{
+  tickets_created: number
+  items: import('./types').DeviceTicket[]
+}> {
+  return requestJson('/api/ops/maintenance/reminders', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  })
+}
+
 // ---------------- P60：目标检索 / 快照 / 轨迹 ----------------
 
 export interface EventSearchParams {

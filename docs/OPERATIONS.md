@@ -183,6 +183,24 @@ python3 services/inference/infer_service.py --api http://127.0.0.1:8080 \
 - 说明：属性 `color` 由推理服务按 bbox 均值 RGB 启发式自动附带（外部检测可上报更多属性）；`q` 为子串匹配；
   颜色/车型/车牌等真实识别模型属外部依赖，当前按接口适配层交付。
 
+### 2.8 设备运维（P61）
+
+- 侧栏「运维」：KPI（在线率/图像异常/录像问题/维保到期/待处理工单）、在线率区域/类型表、质量诊断、录像完整性、维保与设备工单。
+- **图像质量诊断**：管理员/值班员点「运行全量诊断（实时取帧）」（需 ffmpeg 与 HLS 直播）；或单路「实时检测」；
+  也可「上传样本诊断」（黑屏/模糊/遮挡等离线下线样本）。失败（黑屏/遮挡/白屏/无法取流）自动建 `quality` 工单；
+  `GET /api/ops/quality/checks/{id}/sample` 查看被分析帧。ffmpeg 缺失时实时诊断报 503，可改用样本上传。
+- **录像完整性**：选 1/6/24/72h → 查看各相机覆盖/缺口；「检查并建单」为 gap/no_data 相机建 `recording` 工单。
+  先确保相机已开启录像（`PUT /api/cameras/{id}/recording`）；未开启且无历史段的相机显示 `disabled`（不告警）。
+- **维保**：点「编辑」维护相机类型/厂商/保修到期/上次维保/周期；保修 ≤30 天/过期、维保 ≤14 天/逾期会在列表标黄/红；
+  「生成到期提醒工单」为这些相机建 `maintenance` 工单（每相机同类去重，手动触发）。
+- **设备工单**：`新建工单` 可人工登记 offline/other 等；卡片按钮流转 open→in_progress→resolved→closed/重新打开。
+  与事件工单（orders / 工单页签）是两套列表。
+- 接口：`GET /api/ops/overview?days=`、`GET /api/ops/maintenance`、`POST /api/ops/maintenance/reminders`、
+  `GET/PUT /api/cameras/{id}/maintenance`、`POST /api/cameras/{id}/quality-check`、`GET /api/cameras/{id}/quality-checks`、
+  `POST /api/ops/diagnostics/run`、`GET /api/ops/quality/checks/{id}/sample`、`GET /api/ops/recording-integrity`、
+  `POST /api/ops/recording-integrity/check`、`GET/POST /api/ops/tickets`、`GET/PATCH /api/ops/tickets/{id}`。
+- 权限：读接口 `read`（operator 仅可见区域）；写操作（诊断/维保/工单）`camera.write`（admin/operator）并受相机区域约束。
+
 ### 2.1 多副本产物存储（P44）
 
 默认导出产物写在本地 `EXPORT_DIR`。多副本部署有两种共享方式：

@@ -2210,3 +2210,25 @@ replay 仅解析窗口；自动触发仅 ingest 路径；无并发上限/取消/
 
 见 `docs/API_P60.md` §7：轻量经典描述子非深度 ReID；快照存 DB bytea、人工上传、无自动截帧/删除；颜色为启发式；
 q 为 ILIKE；facets 上限 5000；同行仅同相机/依赖 track_id+世界坐标；轨迹摘要不含速度/方向。
+
+---
+
+# P61.0 验收记录（2026-12-28 凌晨）
+
+## 212. 设备运维
+
+| 项 | 说明 | 证据 |
+|---|---|---|
+| 质量诊断 | `internal/quality`：亮度/对比度/拉普拉斯清晰度/偏色/均匀度/近白比；黑屏、遮挡、过曝、模糊、偏暗、低对比、偏色判定与分数；真实帧+6 合成样本 | 7 组单测；sample_live ok/100、blur 75、black 35、occluded 40、white overexposed、dark/cast warning |
+| 取帧/实时 | `media.Gateway.GrabFrame`（ffmpeg + HLS）+ `POST /api/cameras/{id}/quality-check`（可上传样本）；无 ffmpeg 503、无源 409；`POST /api/ops/diagnostics/run` 全量 | 假 ffmpeg/HLS 单测 + 实机 6 路（4 ok + 2 no_frame） |
+| 自动工单 | failed 质量 → quality 工单（critical，去重）；维保到期→maintenance；录像 gap/no_data→recording；手工 offline/other | 单测 + 实机 7 条工单、去重、状态流转 |
+| 录像完整性 | 段裁剪/合并/覆盖/缺口/状态（disabled/no_data/ok/gap），GET + POST 检查建单 | `TestRecordingIntegrityAndTickets` + 实机 cam_001 覆盖 1.7% → gap → 工单 |
+| 维保 | 档案 CRUD、保修/维保 computed（due_soon/expired/overdue/unset）、`/api/ops/maintenance` 汇总、提醒建单 | `TestMaintenanceRemindersAndTickets` + PG；实机 cam_001/002 |
+| 在线率看板 | `/api/ops/overview`：cameras/by_area/by_type/quality/recording/maintenance/tickets/camera_items，operator 作用域 | `TestOpsOverview` + 实机 83.3%、区域/类型表 |
+| 前端 | 侧栏「运维」：KPI、在线率表、质量诊断（实时/上传/历史/样本缩略图）、录像完整性、维保（编辑弹窗/提醒）、工单（新建/流转）；只读与区域作用域 | 浏览器 E2E + 3 截图；侧栏页签换行优化 |
+| PG | `TestPostgresDeviceOps`：维保/质量（JSONB+bytea）/工单 CRUD、过滤、更新、租户隔离；全套件两次通过 | PG 16 实跑 |
+| 回归 | go test、golangci-lint、pnpm typecheck/lint/build、make smoke 263、CI 6 job、CI 无 ffmpeg 覆盖率 | 见 CI |
+
+## 213. 已知限制（P61.0）
+
+见 `docs/API_P61.md` §9：质量为阈值启发式（非 ML、单帧）；实时诊断依赖 ffmpeg/HLS 且不改 camera.status、无定时任务；录像完整性仅元数据覆盖、不校验可播放性；维保提醒需手动、阈值固定；设备工单轻量独立于事件工单；质量样本 DB bytea 无自动清理；硬件/ML 质量模型属外部依赖。
