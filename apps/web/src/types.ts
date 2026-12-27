@@ -946,7 +946,7 @@ export interface ReplayFeedItem {
   receivedAt: number
 }
 
-export type SidebarTab = 'events' | 'stats' | 'orders' | 'duty' | 'settings' | 'audit' | 'bus' | 'users' | 'tenant' | 'overview' | 'wall' | 'integrations' | 'governance' | 'playbooks' | 'search' | 'ops' | 'reports' | 'thirdparty' | 'compliance'
+export type SidebarTab = 'events' | 'stats' | 'orders' | 'duty' | 'settings' | 'audit' | 'bus' | 'users' | 'tenant' | 'overview' | 'wall' | 'integrations' | 'governance' | 'playbooks' | 'search' | 'ops' | 'reports' | 'thirdparty' | 'compliance' | 'mobilevideo'
 
 /** GET /api/tenants/{id}/overview 的响应（P37.0 内嵌运维面板）。 */
 export interface TenantOverview {

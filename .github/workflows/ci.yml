@@ -90,6 +90,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm build
+      - name: P66 mobile responsive contract check
+        run: python3 scripts/mobile_check.py
 
   simulator:
     name: simulator + scripts lint

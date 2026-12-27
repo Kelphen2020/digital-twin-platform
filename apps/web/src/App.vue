@@ -22,12 +22,17 @@ import OpsPanel from './components/OpsPanel.vue'
 import ReportsPanel from './components/ReportsPanel.vue'
 import ThirdPartyPanel from './components/ThirdPartyPanel.vue'
 import CompliancePanel from './components/CompliancePanel.vue'
+import MobileVideoPanel from './components/MobileVideoPanel.vue'
 import WatermarkOverlay from './components/WatermarkOverlay.vue'
 import StatsPanel from './components/StatsPanel.vue'
 import VideoWallPanel from './components/VideoWallPanel.vue'
 import ToastHost from './components/ToastHost.vue'
 import TopBar from './components/TopBar.vue'
 import { formatArea } from './labels'
+import { createScreenTrace } from './api'
+import { pushToast } from './store/ui'
+import { watermarkState } from './store/watermark'
+import type { SidebarTab } from './types'
 import TwinScene from './scene/TwinScene.vue'
 import { useAdminStore } from './store/admin'
 import { useAuthStore } from './store/auth'
@@ -36,7 +41,7 @@ import { usePatrolStore } from './store/patrol'
 import { useTenantStore } from './store/tenant'
 import { useTwinStore } from './store/twin'
 
-const { state: authState, isAuthenticated, restoreSession } = useAuthStore()
+const { state: authState, isAuthenticated, restoreSession, logout } = useAuthStore()
 const { state, start, stop, reset, selectCamera, selectEvent, setFps, setSidebarTab } = useTwinStore()
 const admin = useAdminStore()
 const duty = useDutyStore()
@@ -71,6 +76,59 @@ const openOrders = computed(
   () => state.orders.filter((order) => order.status !== 'done' && order.status !== 'cancelled').length,
 )
 
+// ---- P66：移动端导航（底部导航 + 底部抽屉菜单） ----
+const mobileMenuOpen = ref(false)
+const mobileTracing = ref(false)
+const mobileMenuActive = computed(() => !['stats', 'events', 'mobilevideo'].includes(state.sidebarTab))
+const mobileTabs = computed<{ value: SidebarTab; label: string; badge?: number }[]>(() => {
+  const tabs: { value: SidebarTab; label: string; badge?: number }[] = [
+    { value: 'stats', label: '概览统计' },
+    { value: 'events', label: '事件流' },
+    { value: 'mobilevideo', label: '视频预览' },
+    { value: 'wall', label: '视频巡逻' },
+    { value: 'search', label: '目标检索' },
+    { value: 'governance', label: '误报治理' },
+    { value: 'playbooks', label: '联动预案' },
+    { value: 'ops', label: '设备运维' },
+    { value: 'reports', label: '统计报表' },
+    { value: 'orders', label: '工单', badge: openOrders.value || undefined },
+    { value: 'duty', label: '值班' },
+    { value: 'integrations', label: '视频接入' },
+    { value: 'thirdparty', label: '第三方集成' },
+    { value: 'compliance', label: '安全合规' },
+  ]
+  if (isAdmin.value) {
+    tabs.push({ value: 'overview', label: '运行概览' }, { value: 'settings', label: '系统设置' },
+      { value: 'bus', label: '事件总线' }, { value: 'tenant', label: '租户管理' })
+  }
+  if (canReadAudit.value) tabs.push({ value: 'audit', label: '审计日志' })
+  if (canManageUsers.value) tabs.push({ value: 'users', label: '用户管理' })
+  return tabs
+})
+
+function goMobileTab(tab: SidebarTab): void {
+  mobileMenuOpen.value = false
+  if (state.selectedEventId) selectEvent(null)
+  setSidebarTab(tab)
+}
+
+async function mobileScreenTrace(): Promise<void> {
+  if (mobileTracing.value) return
+  mobileTracing.value = true
+  try {
+    const resp = await createScreenTrace({ path: location.pathname, note: '移动端截屏留痕' })
+    watermarkState.trace = resp.item.code
+    watermarkState.traceText = resp.watermark
+    pushToast(`截屏追溯码：${resp.item.code}（已写入审计）`, 'success')
+    mobileMenuOpen.value = false
+  } catch (err) {
+    pushToast('截屏留痕失败，请稍后重试', 'error')
+    void err
+  } finally {
+    mobileTracing.value = false
+  }
+}
+
 /** 非 admin 且负责区域非空时，后端只返回区域内数据 —— 侧栏显示提示 */
 const areaHint = computed(() => {
   const user = authState.user
@@ -101,6 +159,7 @@ watch(isAuthenticated, (authenticated) => {
     measureMode.value = false
     patrolOpen.value = false
     boxSelectedCameraIds.value = []
+    mobileMenuOpen.value = false
   }
 })
 </script>
@@ -341,6 +400,7 @@ watch(isAuthenticated, (authenticated) => {
         </div>
         <EventFeed v-if="state.sidebarTab === 'events'" />
         <StatsPanel v-else-if="state.sidebarTab === 'stats'" />
+        <MobileVideoPanel v-else-if="state.sidebarTab === 'mobilevideo'" />
         <VideoWallPanel v-else-if="state.sidebarTab === 'wall'" />
         <IntegrationPanel v-else-if="state.sidebarTab === 'integrations'" />
         <GovernancePanel v-else-if="state.sidebarTab === 'governance'" />
@@ -359,8 +419,55 @@ watch(isAuthenticated, (authenticated) => {
         <UserPanel v-else-if="state.sidebarTab === 'users' && canManageUsers" />
         <TenantPanel v-else-if="state.sidebarTab === 'tenant' && isAdmin" />
         <EventFeed v-else />
+        <!-- P66: on mobile the 3D viewport is hidden, so the event detail sheet is rendered here (full-screen on small screens). -->
+        <div class="mobile-event-detail"><EventDetail /></div>
       </aside>
     </div>
+
+    <!-- P66: mobile bottom navigation -->
+    <nav class="mobile-bottom-nav" aria-label="移动端主导航">
+      <button class="mobile-nav-btn" :class="{ active: state.sidebarTab === 'stats' }" @click="goMobileTab('stats')">
+        <span class="mobile-nav-ico" aria-hidden="true">▦</span><span>概览</span>
+      </button>
+      <button class="mobile-nav-btn" :class="{ active: state.sidebarTab === 'events' }" @click="goMobileTab('events')">
+        <span class="mobile-nav-ico" aria-hidden="true">◉</span><span>事件</span>
+      </button>
+      <button class="mobile-nav-btn" :class="{ active: state.sidebarTab === 'mobilevideo' }" @click="goMobileTab('mobilevideo')">
+        <span class="mobile-nav-ico" aria-hidden="true">▶</span><span>视频</span>
+      </button>
+      <button class="mobile-nav-btn" :class="{ active: mobileMenuActive || mobileMenuOpen }" aria-haspopup="dialog" :aria-expanded="mobileMenuOpen" @click="mobileMenuOpen = true">
+        <span class="mobile-nav-ico" aria-hidden="true">☰</span><span>菜单</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- P66: mobile navigation drawer (all tabs + quick actions) -->
+  <div v-if="mobileMenuOpen" class="mobile-drawer-backdrop" @click.self="mobileMenuOpen = false">
+    <aside class="mobile-drawer" role="dialog" aria-modal="true" aria-label="移动端导航菜单">
+      <header class="mobile-drawer-head">
+        <div>
+          <strong>{{ authState.user?.display_name || authState.user?.username || '未登录' }}</strong>
+          <span>{{ authState.tenantId || 'default' }} · {{ authState.user?.role }}</span>
+        </div>
+        <button class="ghost-btn" aria-label="关闭导航菜单" @click="mobileMenuOpen = false">关闭 ✕</button>
+      </header>
+      <p class="mobile-drawer-title">全部功能</p>
+      <div class="mobile-drawer-grid">
+        <button
+          v-for="tab in mobileTabs"
+          :key="tab.value"
+          class="mobile-drawer-tab"
+          :class="{ active: state.sidebarTab === tab.value }"
+          @click="goMobileTab(tab.value)"
+        >
+          {{ tab.label }}<span v-if="tab.badge" class="tab-badge">{{ tab.badge }}</span>
+        </button>
+      </div>
+      <div class="mobile-drawer-actions">
+        <button class="ghost-btn" :disabled="mobileTracing" @click="mobileScreenTrace">{{ mobileTracing ? '留痕中…' : '截屏留痕' }}</button>
+        <button class="ghost-btn" @click="logout">退出登录</button>
+      </div>
+    </aside>
   </div>
 
   <WatermarkOverlay />

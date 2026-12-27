@@ -85,7 +85,7 @@ async function submit(): Promise<void> {
         <span class="brand-mark login-mark">DT</span>
         <div>
           <h1>数字孪生安防平台</h1>
-          <p>P64.0 · 运维概览 / 租户治理</p>
+          <p>P66.0 · 运维概览 / 租户治理</p>
         </div>
       </header>
 
@@ -169,6 +169,6 @@ async function submit(): Promise<void> {
       </p>
     </main>
 
-    <footer class="login-footer">数字孪生安防平台 · P33.0 演示环境 · 请勿用于生产</footer>
+    <footer class="login-footer">数字孪生安防平台 · P66.0 演示环境 · 请勿用于生产</footer>
   </div>
 </template>

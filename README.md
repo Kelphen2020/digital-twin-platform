@@ -1,4 +1,4 @@
-# 基于视频监控系统的数字孪生安防平台（P0 → P65）
+# 基于视频监控系统的数字孪生安防平台（P0 → P66）
 
 > 一个**可直接运行**的视频监控数字孪生平台开源实现：检测数据接入 → 规则引擎 → 三维态势一张图 →
 > 告警处置/工单/值班/巡检 → 多租户隔离 → 可观测性，全链路端到端验证。
@@ -13,10 +13,10 @@
 | 快速索引 | 内容 |
 |---|---|
 | 文档地图 | [`docs/README_MAP.md`](docs/README_MAP.md)（所有文档的分组索引） |
-| 里程碑索引 | [`docs/MILESTONES.md`](docs/MILESTONES.md)（P0→P65 契约文档导航） |
+| 里程碑索引 | [`docs/MILESTONES.md`](docs/MILESTONES.md)（P0→P66 契约文档导航） |
 | 当前状态 | `make smoke` **263/263 PASS**（内存 + PostgreSQL 双跑）；`go test ./...` 全绿；覆盖率 **64.8%**（门禁 62%，含 PG 阶段 72%） |
 | API 规模 | **93 个** REST/WS 端点、19 张表、17 个幂等迁移 |
-| 验收记录 | [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md)（P0–P65 逐阶段真实输出） |
+| 验收记录 | [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md)（P0–P66 逐阶段真实输出） |
 | 安全须知 | [`SECURITY.md`](SECURITY.md)（**部署前必读**：替换默认密钥/口令、启用 HTTPS） |
 | 贡献指南 | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
 | 许可协议 | [MIT](LICENSE) |
@@ -55,7 +55,7 @@ make smoke               # 263 项端到端回归（约 2 分钟）
 make obs-up              # Prometheus :9090 + Grafana :3000（看板/告警）
 ```
 
-## 里程碑速览（P0 → P65）
+## 里程碑速览（P0 → P66）
 
 | 阶段 | 主题 |
 |---|---|
@@ -102,6 +102,7 @@ make obs-up              # Prometheus :9090 + Grafana :3000（看板/告警）
 | P63 | 第三方集成 + OAuth2（client_credentials 开放 API、客户端管理 UI/API、消防/门禁/广播/EAM/MES Webhook 适配器：签名/重试/审计） |
 | P64 | 安全合规加固（结构化日志与轮转、审计 180 天留存、水印与截屏追溯、敏感属性脱敏、Alertmanager→飞书通知闭环、SBOM/依赖扫描、等保自评） |
 | P65 | Kubernetes / Helm 部署（Helm chart：api/web/postgres/minio/prometheus/alertmanager/grafana + HPA/PDB/Ingress/迁移 Job/helm test；values；演练脚本；CI helm job；compose 修复仍可用） |
+| P66 | 移动端适配（<=900px 响应式、底部导航+抽屉菜单、全屏事件处置/确认、移动视频预览 HLS、概览、登录页、触控与安全区、移动 E2E 截图） |
 
 完整逐轮记录见 [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md) 与 [`docs/MILESTONES.md`](docs/MILESTONES.md)。
 
@@ -116,7 +117,7 @@ make obs-up              # Prometheus :9090 + Grafana :3000（看板/告警）
 | 模拟器 | Python 3 标准库（无第三方依赖） |
 | 部署 | Docker Compose + Nginx（含 TLS 配置） |
 
-## 已知限制（现状，P65）
+## 已知限制（现状，P66）
 
 完整缺口审计见 [`docs/GAP_ANALYSIS.md`](docs/GAP_ANALYSIS.md)，逐阶段路线见 [`docs/ROADMAP_P53_P69.md`](docs/ROADMAP_P53_P69.md)。
 
@@ -131,6 +132,7 @@ make obs-up              # Prometheus :9090 + Grafana :3000（看板/告警）
 | 第三方集成 | P63 OAuth2 仅 client_credentials（无 OIDC/刷新令牌/按客户端限流）；开放 API 端点有限、无按请求审计；适配器 secret 明文存储（列表不返回）；仅出站 Webhook（无厂商 SDK/入站/模板/持久队列/死信） |
 | 安全合规 | P64 日志仅大小轮转/无归档清理；审计留存单副本+未分批；屏幕水印为 DOM 覆盖层（非帧烧录）；脱敏仅 attributes 字符串、自动报表/webhook 不脱敏；Alertmanager 仅转发；Go 标准库 6 项待升级工具链、pnpm audit 误报待复扫、Python 未锁依赖；等保自评非测评结论（物理/边界/MFA/KMS/SIEM/制度外部依赖） |
 | K8s 部署 | P65 集群实机部署/HPA 扩容/PDB/Ingress/helm test 未在本机执行（无集群，仅 render 校验）；PG/MinIO/Prometheus/Alertmanager/Grafana 单副本无 HA；多副本 API 无共享事件总线/本地媒体；默认演示口令仅本地；values-prod 镜像/域名/alertmanager token 需替换；无 NetworkPolicy/mTLS/镜像签名/反亲和；未含推理 Deployment |
+| 移动端 | P66 移动端无 3D 场景/测距/巡逻轨迹（隐藏 viewport）；视频巡逻/检索等密集面板未专项重排；仅 headless Chrome 390×844/360/1440 仿真，未真机 iOS/Android 验证；无 PWA/离线/推送/手势/横屏专用布局；`:has` 依赖现代浏览器；mobile E2E 不在 CI（仅静态契约检查） |
 | 真实三维资产 | 示例 glTF 模型；BIM/CAD/正射影像导入与 LOD 见 P68 |
 | 生产环境验证 | 本机与 CI 验证；K8s/Helm、HA、等保见 P64–P65 |
 | 可观测性闭环 | Prometheus 规则与看板已验证；Alertmanager 通知通道见 P64 |

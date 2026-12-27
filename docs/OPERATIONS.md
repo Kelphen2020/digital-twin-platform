@@ -261,6 +261,16 @@ python3 services/inference/infer_service.py --api http://127.0.0.1:8080 \
 - 限制：有状态/观测组件单副本无 HA；多副本 API 无共享事件总线与本地媒体（HPA 适合 REST+S3 导出；严格实时跨副本用单副本/`values-local.yaml`），未含推理服务 Deployment（用 `api.env.INFERENCE_PROVIDER_URL`）；未含 NetworkPolicy/PSA/mTLS/反亲和；本机无集群 → 实机 deploy/smoke/rollback 需在目标集群执行。
 - compose 仍用于本地开发（修复重复 minio/minio-data 键后 `docker compose config` 通过）；K8s 部署用 chart。
 
+### 2.13 移动端使用（P66）
+
+- 手机（≤900px）打开 Web 即自动进入移动布局：顶栏精简（品牌/连接状态/头像）；底部导航 **概览 / 事件 / 视频 / 菜单**；隐藏 3D 场景与桌面侧栏。
+- **事件与告警确认**：底部「事件」→ 事件流（含每条「确认」快捷按钮）→ 点事件打开全屏处置页（确认 / 关闭事件 / 派单 / 录像回放 / 转待复核 / 标记误报 / 确认有效 / 创建工单），✕ 关闭；只读 viewer 仍只读。
+- **视频预览**：底部「视频」→ 相机条选择（6 台可见相机，状态点）→ HLS 直播，支持重连/全屏/查看事件流；默认选首个在线相机或当前选中相机。
+- **概览**：底部「概览」→ 事件统计（总数/严重/涉及相机/等级/类型/TOP5/小时分布）。
+- **菜单**：底部「菜单」→ 底部抽屉列出全部 20 项功能（按角色过滤）+ 截屏留痕 + 退出登录；选择后抽屉关闭并切换。
+- 验收脚本：`python3 scripts/mobile_check.py`（静态契约，CI）；本地 E2E：`python3 scripts/mobile_e2e.py --base http://127.0.0.1:5173 --out docs/screenshots`（需 Chrome + websocket-client + 演示事件/HLS）；截图 `docs/screenshots/p66-*.png`。
+- 限制：手机不提供 3D 场景/测距/巡逻轨迹；密集桌面面板（报表/合规/第三方等）可按原布局滚动，未专项重排；真实 iOS/Android 未验证；详见 `docs/API_P66.md` §9。
+
 ### 2.1 多副本产物存储（P44）
 
 默认导出产物写在本地 `EXPORT_DIR`。多副本部署有两种共享方式：

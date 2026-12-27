@@ -2325,3 +2325,26 @@ q 为 ILIKE；facets 上限 5000；同行仅同相机/依赖 track_id+世界坐�
 多副本 API 无共享事件总线/媒体本地存储（HPA 适用 REST+S3 导出场景，严格实时跨副本用单副本或后续共享总线）；默认演示口令仅本地、生产用 existingSecret；
 values-prod 的镜像/域名/alertmanager webhookToken 需替换；MinIO 默认 latest；无 NetworkPolicy/PSA/mTLS/镜像签名/反亲和/ResourceQuota；未含推理服务 Deployment（用 INFERENCE_PROVIDER_URL）；
 迁移 Job 为 post-install/upgrade 且回滚不回退 schema；kubeconform schema 依赖外部镜像、helm test 需拉取 busybox。
+
+---
+
+# P66.0 验收记录（2026-12-28 凌晨）
+
+## 222. 移动端适配
+
+| 项 | 说明 | 证据 |
+|---|---|---|
+| 响应式断点 | `<=900px` 移动单列（隐藏 3D viewport / 桌面 tabs / CameraDetail；sidebar 全宽滚动；顶栏压缩）；`<=480px` 小屏细节；>900px 桌面原布局（移动专属元素默认 display:none） | `styles/main.css` P66 块；`scripts/mobile_check.py` PASS；390/360/1440 scrollW 实测 |
+| 移动导航 | 底部 4 项主导航（概览/事件/视频/菜单，55px 高，safe-area）；20 项底部抽屉（3 列网格，badge/角色过滤）；抽屉快捷「截屏留痕」「退出登录」；`goMobileTab` 关详情/切 tab/加载统计；`mobilevideo` 新 tab | 390 实机：bottomNav flex 390×56@y788、drawer tabs=20、点统计报表→抽屉关闭+reports 渲染；`p66-mobile-menu.png`、`p66-mobile-reports.png` |
+| 告警确认/事件详情 | 事件流确认按钮 36px；移动事件详情副本（sidebar 内）全屏 fixed 100dvh、sticky 头、body 滚动、操作按钮两列 42px；确认/关闭/派单/回放/复核/误报/有效/建单；sheet 打开时 `:has` 隐藏底部导航；✕ 关闭 | E2E：evt_f392d69e0014df78 详情 390×844 fixed，动作 42px；点确认 → chip 已确认 + 事件已确认；`p66-mobile-event-detail.png` |
+| 视频预览 | `MobileVideoPanel`：6 相机横滚条（状态点/编码/名称）、复用 CameraVideo HLS、16:9 全宽 368×207、LIVE/暂停/静音、重连、全屏、元信息（区域/方位/量程/坐标）、查看事件流 | E2E：readyState=4、1280×720、paused=false、cams=6；`p66-mobile-video.png` |
+| 概览 | 底部导航「概览」→ StatsPanel（3 tile：事件总数/严重/涉及相机 + 等级/类型/TOP5/小时分布，内部滚动） | E2E：tiles 3、scrollW=390；`p66-mobile-overview.png` |
+| 登录/其它 | 登录页 390 下卡 358×738 无溢出；表单/弹窗单列、toast 底部、水印调整、版本 P66.0；触控尺寸 ≥36/42/52px | `p66-mobile-login.png`；`mobile_check.py` 断言 |
+| 桌面回归 | 1440×900：底栏 none、viewport block 1080×838 + canvas、sidebar 360、tabs flex、cameraPanel block、topbar 62、scrollW 1440、水印存在；运行时异常 0 | `p66-desktop-regression.png` |
+| 自动化 | `scripts/mobile_check.py`（CI web job）；`scripts/mobile_e2e.py`（Chrome CDP，390×844 + 360×800 + 1440×900，断言 + 8 截图） | `mobile_check.py` PASS；E2E `OK: P66 mobile (390×844 + 360px) flows, event ack, video preview, drawer nav and desktop regression passed` |
+| 回归 | `pnpm typecheck/lint/build`、go tests、inference tests、smoke 263、CI 7 job 全绿 | 见 CI |
+
+## 223. 已知限制（P66.0）
+
+见 `docs/API_P66.md` §9：移动端无 3D 场景/测距/巡逻轨迹（viewport 隐藏）；视频巡逻/检索等密集桌面面板未专项重排；视频为 HLS 复用、无画中画/手势/横屏专用布局；
+无 PWA/离线/推送/原生壳；仅 headless Chrome 仿真，未真机 iOS/Android 矩阵验证；`:has` 依赖现代浏览器；`mobile_e2e.py` 依赖 Chrome+websocket-client+演示数据不在 CI；桌面回归仅 1440×900 一档新截图。
