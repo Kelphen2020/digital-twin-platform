@@ -123,6 +123,12 @@ type Store interface {
 	// ImportEvents restores previously archived events, skipping rows whose
 	// (id, occurred_at) already exists (P52.0).
 	ImportEvents(ctx context.Context, tenantID string, events []model.Event) (imported, skipped int64, err error)
+	// Video-wall presets: saved split-screen layouts and rotation tours (P54.0).
+	ListVideoWallPresets(ctx context.Context) ([]model.VideoWallPreset, error)
+	GetVideoWallPreset(ctx context.Context, id string) (model.VideoWallPreset, bool, error)
+	CreateVideoWallPreset(ctx context.Context, preset model.VideoWallPreset) error
+	UpdateVideoWallPreset(ctx context.Context, preset model.VideoWallPreset) (bool, error)
+	DeleteVideoWallPreset(ctx context.Context, id string) (bool, error)
 	// EventSeverityCounts returns the severity breakdown and total for a window
 	// with a single aggregate query (P43.0).
 	EventSeverityCounts(ctx context.Context, from, to time.Time) (map[string]int64, int64, error)
@@ -151,6 +157,7 @@ type memoryState struct {
 	audit         []model.AuditEntry
 	duty          []model.DutyGroup
 	tracks        []model.TrackPoint
+	videoWalls    map[string]model.VideoWallPreset
 }
 
 // Memory is the in-memory Store used without a database.
@@ -202,6 +209,7 @@ func newMemoryState() *memoryState {
 		patrols:       make(map[string]model.PatrolRoute),
 		schedules:     make(map[string]model.PatrolSchedule),
 		executions:    make(map[string]model.PatrolExecution),
+		videoWalls:    make(map[string]model.VideoWallPreset),
 	}
 }
 
@@ -1683,4 +1691,89 @@ func applyPatch(camera *model.Camera, patch model.CameraPatch) {
 // SortCamerasByCode is a helper for deterministic seeding and tests.
 func SortCamerasByCode(cameras []model.Camera) {
 	sort.Slice(cameras, func(i, j int) bool { return cameras[i].Code < cameras[j].Code })
+}
+
+// ---- P54.0: video wall presets ----------------------------------------------
+
+// ListVideoWallPresets returns the tenant's saved wall layouts in creation order.
+func (m *Memory) ListVideoWallPresets(ctx context.Context) ([]model.VideoWallPreset, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return []model.VideoWallPreset{}, nil
+	}
+	tenant := tenantOf(ctx)
+	out := make([]model.VideoWallPreset, 0, len(state.videoWalls))
+	for _, preset := range state.videoWalls {
+		if preset.TenantID == tenant {
+			out = append(out, preset)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].CreatedAt.Equal(out[j].CreatedAt) {
+			return out[i].ID < out[j].ID
+		}
+		return out[i].CreatedAt.Before(out[j].CreatedAt)
+	})
+	return out, nil
+}
+
+// GetVideoWallPreset returns one preset scoped to the tenant.
+func (m *Memory) GetVideoWallPreset(ctx context.Context, id string) (model.VideoWallPreset, bool, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return model.VideoWallPreset{}, false, nil
+	}
+	preset, ok := state.videoWalls[id]
+	if !ok || preset.TenantID != tenantOf(ctx) {
+		return model.VideoWallPreset{}, false, nil
+	}
+	return preset, true, nil
+}
+
+// CreateVideoWallPreset stores a new preset.
+func (m *Memory) CreateVideoWallPreset(ctx context.Context, preset model.VideoWallPreset) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, true)
+	preset.TenantID = tenantOf(ctx)
+	state.videoWalls[preset.ID] = preset
+	return nil
+}
+
+// UpdateVideoWallPreset replaces an existing tenant preset.
+func (m *Memory) UpdateVideoWallPreset(ctx context.Context, preset model.VideoWallPreset) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return false, nil
+	}
+	existing, ok := state.videoWalls[preset.ID]
+	if !ok || existing.TenantID != tenantOf(ctx) {
+		return false, nil
+	}
+	preset.TenantID = tenantOf(ctx)
+	preset.CreatedAt = existing.CreatedAt
+	state.videoWalls[preset.ID] = preset
+	return true, nil
+}
+
+// DeleteVideoWallPreset removes one tenant preset.
+func (m *Memory) DeleteVideoWallPreset(ctx context.Context, id string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return false, nil
+	}
+	existing, ok := state.videoWalls[id]
+	if !ok || existing.TenantID != tenantOf(ctx) {
+		return false, nil
+	}
+	delete(state.videoWalls, id)
+	return true, nil
 }

@@ -2040,3 +2040,28 @@ SKIP  smoke (postgres)  (--quick)
 ## 197. 已知限制（P53.0）
 
 见 `docs/API_P53.md` §8：未接物理 RTSP 设备；统一转码 CPU 成本；`/hls/` 无鉴权；HLS 延迟 2–6s；ONVIF/GB28181 待 P56。
+
+---
+
+# P54.0 验收记录（2026-12-27 深夜）
+
+## 198. 视频巡逻 / 分屏 / 自动轮巡 / 大屏模式
+
+| 项 | 说明 | 证据 |
+|---|---|---|
+| 预设模型 | 迁移 021 `video_wall_presets`：layout/dwell/camera_ids/auto_rotate | 真实接口返回 |
+| CRUD API | `/api/video-wall/presets` 列/建/查/改/删；默认 layout=4, dwell=15, auto=true | `TestVideoWallPresetsCRUD` |
+| 校验与权限 | 名称/layout/dwell/重复相机/未知相机 400；viewer 403；未知 id 404 | `TestVideoWallPresetValidation` |
+| 租户隔离 | 跨租户 list/get/update/delete 全部隔离；删租户清理 | `TestVideoWallPresetTenantIsolation` |
+| 分屏 | 1/4/9/16 四档 + 空位补齐 | 前端 + 截图 |
+| 轮巡 | 6 相机 + 4 分屏 = 2 页；dwell=5s，7 秒后自动翻到第 2 页 | 浏览器实测：`第 1 / 2 页` → `第 2 / 2 页` |
+| 预设持久化 | `夜间周界巡逻`（layout 4 / dwell 5 / 6 相机 / auto）保存并回读 | API 实测 |
+| 大屏模式 | 全屏覆盖网格 + 独立翻页/暂停/退出；9 分屏 6 路视频播放、3 空位 | `docs/screenshots/p54-video-wall-9.png`、`p54-video-wall.png` |
+| 回归 | `go test ./...`、`golangci-lint`、`pnpm typecheck/lint/build`、`make smoke` | ✅ |
+
+## 199. 已知限制（P54.0）
+
+- 轮巡规则（区域/时段/事件等级编排）未做，序列由预设手工编排。
+- 轮巡计时客户端本地；多屏不同步；无服务端大屏会话。
+- 16 分屏同时解码压力大，未做子码流/按页暂停。
+- 大屏是页内覆盖层，未接拼接屏/上墙协议。

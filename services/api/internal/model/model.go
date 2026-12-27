@@ -583,3 +583,18 @@ type PatrolExecutionFilter struct {
 	To         *time.Time
 	Limit      int
 }
+
+// VideoWallPreset is a saved split-screen layout with an optional auto-rotation
+// tour (P54.0). Layout is the grid size (1/4/9/16); CameraIDs may hold more
+// cameras than one page — the wall rotates through pages every DwellSeconds.
+type VideoWallPreset struct {
+	TenantID     string    `json:"tenant_id"`
+	ID           string    `json:"id"`
+	Name         string    `json:"name"`
+	Layout       int       `json:"layout"`
+	DwellSeconds int       `json:"dwell_seconds"`
+	CameraIDs    []string  `json:"camera_ids"`
+	AutoRotate   bool      `json:"auto_rotate"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}

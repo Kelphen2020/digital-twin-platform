@@ -417,6 +417,37 @@ export async function probeMediaSource(
   })
 }
 
+// ---------------- P54：视频巡逻 / 分屏预设 ----------------
+
+export async function fetchVideoWallPresets(): Promise<{ items: import('./types').VideoWallPreset[] }> {
+  return requestJson<{ items: import('./types').VideoWallPreset[] }>('/api/video-wall/presets')
+}
+
+export async function createVideoWallPreset(
+  payload: import('./types').VideoWallPresetPayload,
+): Promise<{ item: import('./types').VideoWallPreset }> {
+  return requestJson('/api/video-wall/presets', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function updateVideoWallPreset(
+  id: string,
+  payload: import('./types').VideoWallPresetPayload,
+): Promise<{ item: import('./types').VideoWallPreset }> {
+  return requestJson(`/api/video-wall/presets/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function deleteVideoWallPreset(id: string): Promise<{ ok: boolean }> {
+  return requestJson(`/api/video-wall/presets/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
 /** GET /api/events?limit=N → 按发生时间倒序的事件列表。 */
 export async function fetchEvents(limit = 100): Promise<EventListResponse> {
   const data = await requestJson<EventListResponse>(`/api/events?limit=${limit}`)

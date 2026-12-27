@@ -853,7 +853,7 @@ export interface ReplayFeedItem {
   receivedAt: number
 }
 
-export type SidebarTab = 'events' | 'stats' | 'orders' | 'duty' | 'settings' | 'audit' | 'bus' | 'users' | 'tenant' | 'overview'
+export type SidebarTab = 'events' | 'stats' | 'orders' | 'duty' | 'settings' | 'audit' | 'bus' | 'users' | 'tenant' | 'overview' | 'wall'
 
 /** GET /api/tenants/{id}/overview 的响应（P37.0 内嵌运维面板）。 */
 export interface TenantOverview {
@@ -919,4 +919,26 @@ export interface TenantOverview {
 export interface FocusRequest {
   cameraId: string
   seq: number
+}
+
+
+/** P54：视频巡逻/分屏布局预设。 */
+export interface VideoWallPreset {
+  tenant_id?: string
+  id: string
+  name: string
+  layout: number
+  dwell_seconds: number
+  camera_ids: string[]
+  auto_rotate: boolean
+  created_at?: string
+  updated_at?: string
+}
+
+export interface VideoWallPresetPayload {
+  name?: string
+  layout?: number
+  dwell_seconds?: number
+  camera_ids?: string[]
+  auto_rotate?: boolean
 }

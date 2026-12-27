@@ -1,4 +1,4 @@
-# 里程碑索引（P0 → P53）
+# 里程碑索引（P0 → P54）
 
 每个阶段都有独立契约文档、验收记录与提交；本页是快速导航。
 
@@ -34,6 +34,7 @@
 | P27 | 多租户隔离基础 | `docs/API_P27.md` |
 | P28–P52 | 多租户深化 / 异步导出 / 可观测性 / 概览 / 性能 / S3 / 下载令牌与审计 / 事件分区 / 归档恢复 | 见 `docs/API_P28.md` … `docs/API_P52.md`、`README.md` 里程碑表 |
 | P53 | 视频接入网关 v1（真实源 → ffmpeg → HLS） | `docs/API_P53.md` |
+| P54 | 视频巡逻（分屏/轮巡预设/大屏模式） | `docs/API_P54.md` |
 
 ## 验收与运维文档
 
@@ -44,7 +45,7 @@
 | `docs/OPERATIONS.md` | 部署/备份恢复/升级/排障/错误语义约定 |
 | `docs/PERFORMANCE.md` | 压测矩阵与调优建议 |
 | `docs/CI.md` | CI 流水线、质量门禁、本地等价脚本 |
-| `docs/API_P8.md` … `docs/API_P53.md` | 各阶段 API 增量契约 |
+| `docs/API_P8.md` … `docs/API_P54.md` | 各阶段 API 增量契约 |
 | `docs/GAP_ANALYSIS.md` | 对照方案的缺口审计（2026-12-27） |
 | `docs/ROADMAP_P53_P69.md` | P53→P69 后续开发路线与完成定义 |
 | `docs/screenshots/` | 各阶段界面截图 |

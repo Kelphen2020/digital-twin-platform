@@ -15,6 +15,7 @@ import OrdersPanel from './components/OrdersPanel.vue'
 import PatrolPanel from './components/PatrolPanel.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import StatsPanel from './components/StatsPanel.vue'
+import VideoWallPanel from './components/VideoWallPanel.vue'
 import ToastHost from './components/ToastHost.vue'
 import TopBar from './components/TopBar.vue'
 import { formatArea } from './labels'
@@ -169,6 +170,15 @@ watch(isAuthenticated, (authenticated) => {
             统计
           </button>
           <button
+            class="sidebar-tab"
+            :class="{ active: state.sidebarTab === 'wall' }"
+            role="tab"
+            :aria-selected="state.sidebarTab === 'wall'"
+            @click="setSidebarTab('wall')"
+          >
+            巡逻
+          </button>
+          <button
             v-if="isAdmin"
             class="sidebar-tab"
             :class="{ active: state.sidebarTab === 'overview' }"
@@ -250,6 +260,7 @@ watch(isAuthenticated, (authenticated) => {
         </div>
         <EventFeed v-if="state.sidebarTab === 'events'" />
         <StatsPanel v-else-if="state.sidebarTab === 'stats'" />
+        <VideoWallPanel v-else-if="state.sidebarTab === 'wall'" />
         <OverviewPanel v-else-if="state.sidebarTab === 'overview' && isAdmin" />
         <OrdersPanel v-else-if="state.sidebarTab === 'orders'" />
         <DutyPanel v-else-if="state.sidebarTab === 'duty'" />

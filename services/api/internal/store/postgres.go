@@ -220,6 +220,7 @@ func (p *Postgres) DeleteTenant(ctx context.Context, id string) (map[string]int,
 	}
 	steps := []cleanupStep{
 		{"refresh_tokens", `SELECT count(*) FROM refresh_tokens WHERE tenant_id=$1`, `DELETE FROM refresh_tokens WHERE tenant_id=$1`},
+		{"video_wall_presets", `SELECT count(*) FROM video_wall_presets WHERE tenant_id=$1`, `DELETE FROM video_wall_presets WHERE tenant_id=$1`},
 		{"patrol_executions", `SELECT count(*) FROM patrol_executions WHERE tenant_id=$1`, `DELETE FROM patrol_executions WHERE tenant_id=$1`},
 		{"patrol_schedules", `SELECT count(*) FROM patrol_schedules WHERE tenant_id=$1`, `DELETE FROM patrol_schedules WHERE tenant_id=$1`},
 		{"patrol_routes", `SELECT count(*) FROM patrol_routes WHERE tenant_id=$1`, `DELETE FROM patrol_routes WHERE tenant_id=$1`},
@@ -1898,4 +1899,108 @@ func (p *Postgres) ImportEvents(ctx context.Context, tenantID string, events []m
 		}
 	}
 	return imported, int64(len(events)) - imported, nil
+}
+
+// ---- P54.0: video wall presets ----------------------------------------------
+
+const videoWallSelect = `SELECT id, name, layout, dwell_seconds, camera_ids, auto_rotate, created_at, updated_at, tenant_id FROM video_wall_presets`
+
+func scanVideoWallPreset(row rowScanner) (model.VideoWallPreset, error) {
+	var preset model.VideoWallPreset
+	var cameraIDs []byte
+	if err := row.Scan(&preset.ID, &preset.Name, &preset.Layout, &preset.DwellSeconds, &cameraIDs,
+		&preset.AutoRotate, &preset.CreatedAt, &preset.UpdatedAt, &preset.TenantID); err != nil {
+		return model.VideoWallPreset{}, err
+	}
+	preset.CameraIDs = []string{}
+	if len(cameraIDs) > 0 {
+		_ = json.Unmarshal(cameraIDs, &preset.CameraIDs)
+	}
+	if preset.CameraIDs == nil {
+		preset.CameraIDs = []string{}
+	}
+	return preset, nil
+}
+
+// ListVideoWallPresets returns the tenant's saved wall layouts.
+func (p *Postgres) ListVideoWallPresets(ctx context.Context) ([]model.VideoWallPreset, error) {
+	rows, err := p.pool.Query(ctx, videoWallSelect+` WHERE tenant_id=$1 ORDER BY created_at, id`, tenantOf(ctx))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]model.VideoWallPreset, 0, 8)
+	for rows.Next() {
+		preset, scanErr := scanVideoWallPreset(rows)
+		if scanErr != nil {
+			return nil, scanErr
+		}
+		out = append(out, preset)
+	}
+	return out, rows.Err()
+}
+
+// GetVideoWallPreset returns one tenant-scoped preset.
+func (p *Postgres) GetVideoWallPreset(ctx context.Context, id string) (model.VideoWallPreset, bool, error) {
+	preset, err := scanVideoWallPreset(p.pool.QueryRow(ctx, videoWallSelect+` WHERE id=$1 AND tenant_id=$2`, id, tenantOf(ctx)))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return model.VideoWallPreset{}, false, nil
+		}
+		return model.VideoWallPreset{}, false, err
+	}
+	return preset, true, nil
+}
+
+// CreateVideoWallPreset inserts a new preset.
+func (p *Postgres) CreateVideoWallPreset(ctx context.Context, preset model.VideoWallPreset) error {
+	cameraIDs, err := json.Marshal(preset.CameraIDs)
+	if err != nil {
+		return err
+	}
+	if len(preset.CameraIDs) == 0 {
+		cameraIDs = []byte("[]")
+	}
+	_, err = p.pool.Exec(ctx, `
+        INSERT INTO video_wall_presets (id, tenant_id, name, layout, dwell_seconds, camera_ids, auto_rotate, created_at, updated_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+		preset.ID, tenantOf(ctx), preset.Name, preset.Layout, preset.DwellSeconds, cameraIDs, preset.AutoRotate,
+		preset.CreatedAt, preset.UpdatedAt)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return model.ErrConflict
+		}
+	}
+	return err
+}
+
+// UpdateVideoWallPreset replaces an existing tenant preset.
+func (p *Postgres) UpdateVideoWallPreset(ctx context.Context, preset model.VideoWallPreset) (bool, error) {
+	cameraIDs, err := json.Marshal(preset.CameraIDs)
+	if err != nil {
+		return false, err
+	}
+	if len(preset.CameraIDs) == 0 {
+		cameraIDs = []byte("[]")
+	}
+	tag, err := p.pool.Exec(ctx, `
+        UPDATE video_wall_presets SET name=$2, layout=$3, dwell_seconds=$4, camera_ids=$5,
+            auto_rotate=$6, updated_at=$7
+        WHERE id=$1 AND tenant_id=$8`,
+		preset.ID, preset.Name, preset.Layout, preset.DwellSeconds, cameraIDs, preset.AutoRotate,
+		preset.UpdatedAt, tenantOf(ctx))
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+// DeleteVideoWallPreset removes one tenant preset.
+func (p *Postgres) DeleteVideoWallPreset(ctx context.Context, id string) (bool, error) {
+	tag, err := p.pool.Exec(ctx, `DELETE FROM video_wall_presets WHERE id=$1 AND tenant_id=$2`, id, tenantOf(ctx))
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
 }
