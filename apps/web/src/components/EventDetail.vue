@@ -11,10 +11,10 @@ import {
   SEVERITY_LABELS,
   formatDateTime,
 } from '../labels'
-import { apiErrorMessage, fetchCompanions, fetchEventSnapshotBlob, uploadEventSnapshot } from '../api'
+import { apiErrorMessage, fetchCompanions, fetchEventAIReviews, fetchEventSnapshotBlob, reviewEventAI, uploadEventSnapshot } from '../api'
 import { useAuthStore } from '../store/auth'
 import { useTwinStore } from '../store/twin'
-import type { CompanionsResponse, EventType, OrderPriority } from '../types'
+import type { CompanionsResponse, EventType, EventVLMReview, OrderPriority } from '../types'
 import RecordingPlayer from './RecordingPlayer.vue'
 
 const {
@@ -42,6 +42,39 @@ const companionsLoading = ref(false)
 const companionsError = ref('')
 const companionsWindow = ref(30)
 
+// ---- P67：VLM 智能复核 ----
+const vlmReview = ref<EventVLMReview | null>(null)
+const vlmLoading = ref(false)
+const vlmError = ref('')
+
+function vlmVerdictLabel(verdict: string): string {
+  return ({ confirm: '建议确认', false_positive: '疑似误报', uncertain: '需人工复核' } as Record<string, string>)[verdict] ?? verdict
+}
+
+async function loadVlmReviews(eventId: string): Promise<void> {
+  try {
+    const resp = await fetchEventAIReviews(eventId, 3)
+    vlmReview.value = resp.items?.[0] ?? null
+  } catch {
+    // AI review history is optional (e.g. read-only scope); ignore silently
+  }
+}
+
+async function runVlmReview(): Promise<void> {
+  const eventId = event.value?.id
+  if (!eventId || vlmLoading.value) return
+  vlmLoading.value = true
+  vlmError.value = ''
+  try {
+    const resp = await reviewEventAI(eventId)
+    vlmReview.value = resp.review
+  } catch (err) {
+    vlmError.value = apiErrorMessage(err)
+  } finally {
+    vlmLoading.value = false
+  }
+}
+
 watch(
   () => selectedEvent.value?.id,
   (id) => {
@@ -51,7 +84,12 @@ watch(
     snapshotError.value = ''
     companions.value = null
     companionsError.value = ''
-    if (id) void loadSnapshot(id)
+    vlmReview.value = null
+    vlmError.value = ''
+    if (id) {
+      void loadSnapshot(id)
+      void loadVlmReviews(id)
+    }
   },
 )
 
@@ -482,6 +520,40 @@ function closePanel(): void {
         <button class="link-btn" @click="clearActionError">关闭</button>
       </p>
       <p v-if="actionSuccess" class="form-ok">{{ actionSuccess }}</p>
+
+      <section class="vlm-block" data-vlm-review>
+        <header class="vlm-head">
+          <h3>VLM 智能复核</h3>
+          <button class="secondary-btn" :disabled="vlmLoading || !event" @click="runVlmReview">
+            {{ vlmLoading ? '复核中…' : 'AI 复核' }}
+          </button>
+        </header>
+        <p class="wall-hint">
+          调用当前配置的 VLM（未配置外部 endpoint/key 时为 mock 规则）结合事件快照与元数据生成描述与复核建议；结果仅作辅助参考，不会自动修改事件状态。
+        </p>
+        <p v-if="vlmError" class="form-error">VLM 复核失败：{{ vlmError }}</p>
+        <div v-if="vlmReview" class="vlm-result" :class="`vlm-${vlmReview.verdict}`" :data-vlm-verdict="vlmReview.verdict">
+          <div class="vlm-verdict-line">
+            <span class="vlm-badge">{{ vlmVerdictLabel(vlmReview.verdict) }}</span>
+            <span class="vlm-confidence">置信度 {{ (vlmReview.confidence * 100).toFixed(0) }}%</span>
+            <span class="wall-pageinfo">
+              {{ vlmReview.provider }} · {{ vlmReview.model }} ·
+              {{ vlmReview.used_image ? '已使用事件快照' : '仅事件元数据' }}
+            </span>
+          </div>
+          <p class="vlm-desc">{{ vlmReview.description }}</p>
+          <p class="wall-hint">依据：{{ vlmReview.reason }}</p>
+          <div class="vlm-tags">
+            <span v-for="tag in vlmReview.tags" :key="tag" class="vlm-tag">{{ tag }}</span>
+          </div>
+          <p class="wall-hint">
+            建议：{{ vlmReview.suggested_action }} · {{ formatDateTime(vlmReview.created_at) }}
+            <template v-if="vlmReview.actor"> · {{ vlmReview.actor }}</template>
+            · {{ vlmReview.latency_ms }}ms
+          </p>
+        </div>
+        <p v-else-if="!vlmLoading" class="wall-hint">尚未复核：点击「AI 复核」生成结果；历史最近一次复核会自动加载。</p>
+      </section>
 
       <div class="action-timeline">
         <h3>处置记录（{{ actions.length }}）</h3>

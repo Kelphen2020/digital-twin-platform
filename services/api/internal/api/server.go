@@ -40,6 +40,7 @@ import (
 	"digital-twin-platform/api/internal/recording"
 	"digital-twin-platform/api/internal/rules"
 	"digital-twin-platform/api/internal/store"
+	"digital-twin-platform/api/internal/vlm"
 )
 
 // Server wires the store, rule engine and WebSocket hub into HTTP handlers.
@@ -105,6 +106,8 @@ type Server struct {
 	// P64.0 compliance
 	logger     *slog.Logger
 	compliance complianceState
+	// P67.0 VLM (event review + NL search intent); defaults to the mock provider.
+	vlm vlm.Provider
 }
 
 type userContextKey struct{}
@@ -135,6 +138,7 @@ func New(database store.Store, engine *rules.Engine, hub *realtime.Hub, meters *
 		refreshTTL:           7 * 24 * time.Hour,
 		patrolPendingTimeout: 60 * time.Minute,
 		patrolRunningTimeout: 120 * time.Minute,
+		vlm:                  vlm.NewMock(),
 	}
 }
 
@@ -180,6 +184,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/integrations/adapters/{id}/rotate-secret", s.handleRotateIntegrationSecret)
 	mux.HandleFunc("POST /api/integrations/adapters/{id}/test", s.handleTestIntegrationAdapter)
 	mux.HandleFunc("GET /api/integrations/deliveries", s.handleListIntegrationDeliveries)
+	mux.HandleFunc("GET /api/ai/status", s.handleAIStatus)
+	mux.HandleFunc("POST /api/ai/events/{id}/review", s.handleAIEventReview)
+	mux.HandleFunc("GET /api/ai/events/{id}/reviews", s.handleAIEventReviews)
+	mux.HandleFunc("POST /api/ai/search-intent", s.handleAISearchIntent)
 	mux.HandleFunc("GET /api/oauth/clients", s.handleListOAuthClients)
 	mux.HandleFunc("POST /api/oauth/clients", s.handleCreateOAuthClient)
 	mux.HandleFunc("PATCH /api/oauth/clients/{id}", s.handleUpdateOAuthClient)

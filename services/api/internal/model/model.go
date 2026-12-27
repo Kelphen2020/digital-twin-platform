@@ -1037,3 +1037,23 @@ type ScreenTrace struct {
 	UserAgent string    `json:"user_agent,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 }
+
+// EventVLMReview is the stored result of one AI/VLM event review (P67.0).
+type EventVLMReview struct {
+	TenantID        string    `json:"tenant_id,omitempty"`
+	ID              string    `json:"id"`
+	EventID         string    `json:"event_id"`
+	Provider        string    `json:"provider"`
+	Model           string    `json:"model"`
+	Verdict         string    `json:"verdict"` // confirm | false_positive | uncertain
+	Confidence      float64   `json:"confidence"`
+	Description     string    `json:"description"`
+	Reason          string    `json:"reason"`
+	Tags            []string  `json:"tags"`
+	SuggestedAction string    `json:"suggested_action"`
+	UsedImage       bool      `json:"used_image"`
+	LatencyMS       int64     `json:"latency_ms"`
+	RawResponse     string    `json:"-"`
+	Actor           string    `json:"actor,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
+}

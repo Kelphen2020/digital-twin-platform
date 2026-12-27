@@ -81,6 +81,13 @@ type Config struct {
 	LogMaxMB                      int
 	LogMaxBackups                 int
 	LogConsole                    bool
+	VLMProvider                   string
+	VLMBaseURL                    string
+	VLMAPIKey                     string
+	VLMModel                      string
+	VLMTimeoutSeconds             int
+	VLMMaxTokens                  int
+	VLMTemperature                float64
 	AuditRetentionDays            int
 	AuditRetentionIntervalSeconds int
 	AlertWebhookToken             string
@@ -161,6 +168,13 @@ func Load() Config {
 		AuditRetentionDays:            envInt("AUDIT_RETENTION_DAYS", 180),
 		AuditRetentionIntervalSeconds: envInt("AUDIT_RETENTION_INTERVAL_SECONDS", 21600),
 		AlertWebhookToken:             env("ALERT_WEBHOOK_TOKEN", ""),
+		VLMProvider:                   env("VLM_PROVIDER", "auto"),
+		VLMBaseURL:                    env("VLM_BASE_URL", ""),
+		VLMAPIKey:                     env("VLM_API_KEY", ""),
+		VLMModel:                      env("VLM_MODEL", ""),
+		VLMTimeoutSeconds:             envInt("VLM_TIMEOUT_SECONDS", 30),
+		VLMMaxTokens:                  envInt("VLM_MAX_TOKENS", 600),
+		VLMTemperature:                envFloat("VLM_TEMPERATURE", 0.2),
 	}
 	if cfg.MaxEvents < 100 {
 		cfg.MaxEvents = 100
@@ -210,6 +224,19 @@ func envInt(key string, fallback int) int {
 		return fallback
 	}
 	parsed, err := strconv.Atoi(value)
+	if err != nil {
+		return fallback
+	}
+	return parsed
+}
+
+// envFloat parses a float environment variable; empty or invalid uses the fallback.
+func envFloat(key string, fallback float64) float64 {
+	value := os.Getenv(key)
+	if value == "" {
+		return fallback
+	}
+	parsed, err := strconv.ParseFloat(value, 64)
 	if err != nil {
 		return fallback
 	}

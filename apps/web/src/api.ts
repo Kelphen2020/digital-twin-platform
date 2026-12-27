@@ -644,6 +644,38 @@ export async function applyRulesAdvice(
   })
 }
 
+// ---------------- P67：VLM 复核 / 自然语言检索意图 ----------------
+
+export async function fetchAIStatus(): Promise<import('./types').AIStatusResponse> {
+  return requestJson('/api/ai/status')
+}
+
+export async function reviewEventAI(eventId: string): Promise<{
+  review: import('./types').EventVLMReview
+  provider: import('./types').AIProviderInfo
+}> {
+  return requestJson(`/api/ai/events/${encodeURIComponent(eventId)}/review`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  })
+}
+
+export async function fetchEventAIReviews(eventId: string, limit = 5): Promise<{
+  items: import('./types').EventVLMReview[]
+  total: number
+}> {
+  return requestJson(`/api/ai/events/${encodeURIComponent(eventId)}/reviews?limit=${limit}`)
+}
+
+export async function parseSearchIntent(query: string, options: { execute?: boolean; limit?: number } = {}): Promise<import('./types').AISearchIntentResponse> {
+  return requestJson('/api/ai/search-intent', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query, execute: options.execute ?? false, limit: options.limit }),
+  })
+}
+
 // ---------------- P64：水印 / 脱敏 / 截屏追溯 / 审计留存 ----------------
 
 export async function fetchWatermarkSettings(): Promise<{ item: import('./types').WatermarkSettings; template_vars: string[] }> {

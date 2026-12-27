@@ -1701,3 +1701,62 @@ export interface ComplianceOverview {
     console: boolean
   } | null
 }
+
+
+/** P67：VLM 复核 / 自然语言检索意图. */
+export interface AIProviderInfo {
+  name: string
+  mode: string
+  model: string
+  base_url?: string
+  api_key_configured: boolean
+  mock: boolean
+  capabilities: string[]
+}
+
+export interface AIStatusResponse {
+  provider: AIProviderInfo
+  disclaimer: string
+}
+
+export interface EventVLMReview {
+  id: string
+  event_id: string
+  provider: string
+  model: string
+  verdict: 'confirm' | 'false_positive' | 'uncertain' | string
+  confidence: number
+  description: string
+  reason: string
+  tags: string[]
+  suggested_action: string
+  used_image: boolean
+  latency_ms: number
+  actor?: string
+  created_at: string
+}
+
+export interface AISearchIntent {
+  type?: string
+  severity?: string
+  status?: string
+  camera_id?: string
+  camera_code?: string
+  attrs?: Record<string, string>
+  q?: string
+  from?: string
+  to?: string
+  sort?: string
+  explanation?: string
+}
+
+export interface AISearchIntentResponse {
+  query: string
+  intent: AISearchIntent
+  provider: AIProviderInfo
+  executed: boolean
+  limit: number
+  total: number
+  items: TwinEvent[]
+  warning?: string
+}

@@ -2348,3 +2348,23 @@ values-prod 的镜像/域名/alertmanager webhookToken 需替换；MinIO 默认 
 
 见 `docs/API_P66.md` §9：移动端无 3D 场景/测距/巡逻轨迹（viewport 隐藏）；视频巡逻/检索等密集桌面面板未专项重排；视频为 HLS 复用、无画中画/手势/横屏专用布局；
 无 PWA/离线/推送/原生壳；仅 headless Chrome 仿真，未真机 iOS/Android 矩阵验证；`:has` 依赖现代浏览器；`mobile_e2e.py` 依赖 Chrome+websocket-client+演示数据不在 CI；桌面回归仅 1440×900 一档新截图。
+
+---
+
+# P67.0 验收记录（2026-12-28 凌晨）
+
+## 224. VLM 增强
+
+| 项 | 说明 | 证据 |
+|---|---|---|
+| 可插拔适配器 | `internal/vlm`：`Provider` 接口；OpenAI 兼容（`VLM_BASE_URL/API_KEY/MODEL/TIMEOUT/MAX_TOKENS/TEMPERATURE`，`chat/completions`，文+`image_url` data URL，解析字符串/分段 content、容忍 fenced JSON、错误/超时→`vlm_error` 502）；mock（确定性规则，无密钥默认）；`Select` auto/mock/openai 与回退 | `internal/vlm/vlm_test.go`（选择、mock 复核 8 规则、意图 12 查询、Sanitize、OpenAI 请求/解析/错误/超时）；`GET /api/ai/status` 不泄 key |
+| 事件复核 | 迁移 031 `event_vlm_reviews`（tags JSONB/raw/latency…）；`POST /api/ai/events/{id}/review`（read+相机可见性；事件快照≤6MB 自动附图；mock confirm/false_positive/uncertain；OpenAI；返回 review+provider；审计 `vlm.review`；不改事件状态）；`GET /api/ai/events/{id}/reviews`；Store 内存+PG | `TestVLMStatusAndEventReview`、`TestVLMPluggableOpenAIAdapter`、`TestPostgresEventVLMReviews`；实机：4 类 verdict、快照 used_image 1280×720、审计 4 条 |
+| 自然语言检索 | `POST /api/ai/search-intent`（query 1–500，execute 默认 true，limit 1–100）：intent 解析 + Sanitize + 可见相机 + 执行 SearchEvents + 脱敏 + 审计 `vlm.search_intent`；mock 规则（类型/等级/状态/时间/相机/颜色/车牌/attr/引号/关键词回退）；OpenAI 兼容 prompt+JSON | `TestVLMSearchIntentMock`（时间窗口、scope 隔离、掩码、limit、400/401、审计）；`TestVLMPluggableOpenAIAdapter`；实机 6 次查询（3/1/7/1/0/3） |
+| 前端 | SearchPanel「自然语言检索 · AI 意图解析」（解析→chips/explanation→回填结构化筛选→既有结果/facets；重置清理）；EventDetail「VLM 智能复核」（自动加载最近、AI 复核按钮、verdict 徽章/置信度/provider/snapshot/描述/依据/tags/建议/latency/actor、错误、不自动改事件） | 浏览器 E2E：蓝色车辆 4 条、严重烟雾 1 条、详情自动加载+AI 复核 confirm 98%；截图 `p67-search-nl.png`、`p67-search-nl-results.png`、`p67-vlm-review.png` |
+| 文档/配置 | `docs/API_P67.md`、`.env.example` VLM 段、OPERATIONS §2.14、README/MILESTONES/README_MAP、版本 P67.0 | 文档 |
+| 回归 | go test/lint、pnpm typecheck/lint/build、inference tests、smoke 263、CI 7 job、CI 无 ffmpeg 覆盖率 | 见 CI |
+
+## 225. 已知限制（P67.0）
+
+见 `docs/API_P67.md` §6：无真实外部 VLM/GPU（仅 httptest 假上游验证协议，未对真实服务端到端）；mock 不做真实视觉理解；配置为进程级 env（改需重启，key 在 env/Secret）；同步调用无异步/流式/重试/缓存/成本计量；
+仅单张快照（≤6MB）、不自动写回事件；历史无清理；viewer 可触发（read 权限）；mock 规则有限（同义词/复杂时间/单字过宽）；外部 VLM 接收快照的个人信息/数据出境/提示注入/供应商管理属外部与后续；意图执行无分页 facets。

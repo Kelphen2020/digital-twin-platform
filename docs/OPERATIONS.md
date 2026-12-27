@@ -271,6 +271,20 @@ python3 services/inference/infer_service.py --api http://127.0.0.1:8080 \
 - 验收脚本：`python3 scripts/mobile_check.py`（静态契约，CI）；本地 E2E：`python3 scripts/mobile_e2e.py --base http://127.0.0.1:5173 --out docs/screenshots`（需 Chrome + websocket-client + 演示事件/HLS）；截图 `docs/screenshots/p66-*.png`。
 - 限制：手机不提供 3D 场景/测距/巡逻轨迹；密集桌面面板（报表/合规/第三方等）可按原布局滚动，未专项重排；真实 iOS/Android 未验证；详见 `docs/API_P66.md` §9。
 
+### 2.14 VLM 增强（P67）
+
+- 配置（环境变量，改后重启 API）：`VLM_PROVIDER=auto|mock|openai`（默认 auto）、`VLM_BASE_URL`（OpenAI 兼容根，含 `/v1`）、`VLM_API_KEY`、`VLM_MODEL`、`VLM_TIMEOUT_SECONDS=30`、`VLM_MAX_TOKENS=600`、`VLM_TEMPERATURE=0.2`。
+  `auto` 且 base+model 均配置 → OpenAI 兼容；否则 mock（无需密钥、离线可用）。`GET /api/ai/status` 查看当前 provider/model/能力（不返回 key）。
+- **事件 AI 复核**：事件详情 → 「VLM 智能复核」→「AI 复核」；有事件快照（详情 → 快照上传）时会把图片发 VLM，否则仅元数据。结果（verdict/置信度/描述/依据/建议/tags，是否用快照、provider/model、耗时）展示并落库 `event_vlm_reviews`，
+  事件详情自动加载最近一次；**不会自动修改事件状态**（仍用确认/关闭/标记误报等按钮人工处置）。`POST /api/ai/events/{id}/review`、`GET /api/ai/events/{id}/reviews?limit=10`。
+- **自然语言检索**：检索页「自然语言检索 · AI 意图解析」输入如 `最近2小时 严重 蓝色车辆 CAM-001`、`昨天 已关闭 的烟雾` → 解析 chips/说明并回填下方筛选执行检索；
+  `POST /api/ai/search-intent {query, execute?, limit?}`（execute 默认 true 供 API 消费；前端传 execute=false 后回填走既有 `/api/search/events`）。mock 支持类型/等级/状态/相对时间/相机/颜色/车牌/attr/引号；
+  OpenAI 兼容模型由 prompt 解析并清洗枚举/可见相机/时间。
+- 审计：`vlm.review`、`vlm.search_intent`；通知/工单/事件状态不自动触发。数据保留随租户删除，无自动清理（后续治理）。
+- 安全/合规：快照会发送到外部 VLM（若配置 OpenAI 兼容 endpoint）→ 评估个人信息/数据出境/供应商协议；API key 仅 env/Secret、不落日志/接口；`VLM_BASE_URL` 可指向内网 vLLM/Ollama。
+- 故障排查：`502 vlm_error` → 看 API 日志/上游可达性/模型名/key/超时；JSON 解析失败 → 模型需严格按提示输出 JSON（或换模型）；回退 mock：`VLM_PROVIDER=mock` 或清空 base/model 后重启。
+- 限制见 `docs/API_P67.md` §6（无真实外部 VLM 实测/同步调用/mock 非视觉/仅单快照/无写回/历史无清理/viewer 可触发等）。
+
 ### 2.1 多副本产物存储（P44）
 
 默认导出产物写在本地 `EXPORT_DIR`。多副本部署有两种共享方式：

@@ -228,6 +228,7 @@ func (p *Postgres) DeleteTenant(ctx context.Context, id string) (map[string]int,
 		{"camera_quality_checks", `SELECT count(*) FROM camera_quality_checks WHERE tenant_id=$1`, `DELETE FROM camera_quality_checks WHERE tenant_id=$1`},
 		{"report_runs", `SELECT count(*) FROM report_runs WHERE tenant_id=$1`, `DELETE FROM report_runs WHERE tenant_id=$1`},
 		{"screen_traces", `SELECT count(*) FROM screen_traces WHERE tenant_id=$1`, `DELETE FROM screen_traces WHERE tenant_id=$1`},
+		{"event_vlm_reviews", `SELECT count(*) FROM event_vlm_reviews WHERE tenant_id=$1`, `DELETE FROM event_vlm_reviews WHERE tenant_id=$1`},
 		{"oauth_access_tokens", `SELECT count(*) FROM oauth_access_tokens WHERE tenant_id=$1`, `DELETE FROM oauth_access_tokens WHERE tenant_id=$1`},
 		{"oauth_clients", `SELECT count(*) FROM oauth_clients WHERE tenant_id=$1`, `DELETE FROM oauth_clients WHERE tenant_id=$1`},
 		{"integration_deliveries", `SELECT count(*) FROM integration_deliveries WHERE tenant_id=$1`, `DELETE FROM integration_deliveries WHERE tenant_id=$1`},
@@ -3485,4 +3486,62 @@ func (p *Postgres) GetScreenTrace(ctx context.Context, code string) (model.Scree
 		return model.ScreenTrace{}, false, err
 	}
 	return trace, true, nil
+}
+
+// ---- P67.0: VLM event reviews -----------------------------------------------
+
+// CreateEventVLMReview stores one AI review result.
+func (p *Postgres) CreateEventVLMReview(ctx context.Context, review model.EventVLMReview) error {
+	tagsJSON, err := json.Marshal(review.Tags)
+	if err != nil {
+		return err
+	}
+	if review.Tags == nil {
+		tagsJSON = []byte("[]")
+	}
+	_, err = p.pool.Exec(ctx, `
+        INSERT INTO event_vlm_reviews (id, tenant_id, event_id, provider, model, verdict, confidence, description, reason,
+            tags, suggested_action, used_image, latency_ms, raw_response, actor, created_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+		review.ID, tenantOf(ctx), review.EventID, review.Provider, review.Model, review.Verdict, review.Confidence,
+		review.Description, review.Reason, tagsJSON, review.SuggestedAction, review.UsedImage, review.LatencyMS,
+		review.RawResponse, review.Actor, review.CreatedAt)
+	return err
+}
+
+// ListEventVLMReviews returns the latest reviews for one event (newest first).
+func (p *Postgres) ListEventVLMReviews(ctx context.Context, eventID string, limit int) ([]model.EventVLMReview, error) {
+	if limit <= 0 {
+		limit = 10
+	}
+	if limit > 100 {
+		limit = 100
+	}
+	rows, err := p.pool.Query(ctx, `
+        SELECT id, tenant_id, event_id, provider, model, verdict, confidence, description, reason, tags,
+               suggested_action, used_image, latency_ms, raw_response, actor, created_at
+        FROM event_vlm_reviews WHERE tenant_id=$1 AND event_id=$2
+        ORDER BY created_at DESC, id DESC LIMIT $3`, tenantOf(ctx), eventID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]model.EventVLMReview, 0, limit)
+	for rows.Next() {
+		var review model.EventVLMReview
+		var tagsJSON []byte
+		if scanErr := rows.Scan(&review.ID, &review.TenantID, &review.EventID, &review.Provider, &review.Model,
+			&review.Verdict, &review.Confidence, &review.Description, &review.Reason, &tagsJSON,
+			&review.SuggestedAction, &review.UsedImage, &review.LatencyMS, &review.RawResponse, &review.Actor, &review.CreatedAt); scanErr != nil {
+			return nil, scanErr
+		}
+		if len(tagsJSON) > 0 {
+			_ = json.Unmarshal(tagsJSON, &review.Tags)
+		}
+		if review.Tags == nil {
+			review.Tags = []string{}
+		}
+		out = append(out, review)
+	}
+	return out, rows.Err()
 }

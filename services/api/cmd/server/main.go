@@ -31,6 +31,7 @@ import (
 	"digital-twin-platform/api/internal/recording"
 	"digital-twin-platform/api/internal/rules"
 	"digital-twin-platform/api/internal/store"
+	"digital-twin-platform/api/internal/vlm"
 )
 
 func main() {
@@ -238,6 +239,18 @@ func run() error {
 
 	server.SetLogger(logger)
 	server.SetLogPolicy(logPolicyFor(cfg))
+	vlmProvider, vlmErr := vlm.Select(cfg.VLMProvider, cfg.VLMBaseURL, cfg.VLMAPIKey, cfg.VLMModel,
+		time.Duration(cfg.VLMTimeoutSeconds)*time.Second, cfg.VLMMaxTokens, cfg.VLMTemperature)
+	if vlmErr != nil {
+		log.Printf("api: VLM config error (%v); falling back to mock provider", vlmErr)
+		vlmProvider = vlm.NewMock()
+	}
+	server.SetVLM(vlmProvider)
+	{
+		info := vlmProvider.Info()
+		log.Printf("api: VLM provider=%s mode=%s model=%s base_url_configured=%v api_key_configured=%v",
+			info.Name, info.Mode, info.Model, info.BaseURL != "", info.APIKeyConfigured)
+	}
 	server.SetAlertWebhookToken(cfg.AlertWebhookToken)
 	server.SetAuditRetention(cfg.AuditRetentionDays, time.Duration(cfg.AuditRetentionIntervalSeconds)*time.Second)
 	if cfg.AlertWebhookToken == "" {

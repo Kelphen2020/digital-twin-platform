@@ -80,6 +80,8 @@ type Store interface {
 	PurgeAuditBefore(ctx context.Context, before time.Time) (int64, error)
 	CreateScreenTrace(ctx context.Context, trace model.ScreenTrace) error
 	GetScreenTrace(ctx context.Context, code string) (model.ScreenTrace, bool, error)
+	CreateEventVLMReview(ctx context.Context, review model.EventVLMReview) error
+	ListEventVLMReviews(ctx context.Context, eventID string, limit int) ([]model.EventVLMReview, error)
 	GetCameraRules(ctx context.Context, cameraID string) (model.CameraRules, error)
 	SetCameraRules(ctx context.Context, rules model.CameraRules) (model.CameraRules, error)
 	FindOpenOrderForEvent(ctx context.Context, eventID string) (model.Order, bool, error)
@@ -244,6 +246,7 @@ type memoryState struct {
 	adapters      map[string]model.IntegrationAdapter
 	deliveries    []model.IntegrationDelivery
 	screenTraces  map[string]model.ScreenTrace
+	vlmReviews    []model.EventVLMReview
 }
 
 // Memory is the in-memory Store used without a database.
@@ -3237,4 +3240,45 @@ func (m *Memory) GetScreenTrace(ctx context.Context, code string) (model.ScreenT
 		return model.ScreenTrace{}, false, nil
 	}
 	return trace, true, nil
+}
+
+// ---- P67.0: VLM event reviews -----------------------------------------------
+
+// CreateEventVLMReview appends one stored AI review result.
+func (m *Memory) CreateEventVLMReview(ctx context.Context, review model.EventVLMReview) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, true)
+	review.TenantID = tenantOf(ctx)
+	if review.Tags == nil {
+		review.Tags = []string{}
+	}
+	state.vlmReviews = append(state.vlmReviews, review)
+	return nil
+}
+
+// ListEventVLMReviews returns the latest reviews for one event (newest first).
+func (m *Memory) ListEventVLMReviews(ctx context.Context, eventID string, limit int) ([]model.EventVLMReview, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return []model.EventVLMReview{}, nil
+	}
+	if limit <= 0 {
+		limit = 10
+	}
+	if limit > 100 {
+		limit = 100
+	}
+	tenant := tenantOf(ctx)
+	out := make([]model.EventVLMReview, 0, limit)
+	for i := len(state.vlmReviews) - 1; i >= 0 && len(out) < limit; i-- {
+		review := state.vlmReviews[i]
+		if review.TenantID != tenant || review.EventID != eventID {
+			continue
+		}
+		out = append(out, review)
+	}
+	return out, nil
 }

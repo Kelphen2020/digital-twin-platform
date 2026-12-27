@@ -1,4 +1,4 @@
-# 里程碑索引（P0 → P66）
+# 里程碑索引（P0 → P67）
 
 每个阶段都有独立契约文档、验收记录与提交；本页是快速导航。
 
@@ -47,6 +47,7 @@
 | P64 | 安全合规加固（结构化日志/审计留存/水印截屏追溯/脱敏/Alertmanager 飞书通知/SBOM 扫描/等保自评） | `docs/API_P64.md`、`docs/security/` |
 | P65 | Kubernetes / Helm 部署（全栈 chart / HPA / PDB / 迁移 Job / 演练脚本 / CI helm / compose 修复） | `docs/DEPLOY_K8S.md`、`docs/DEPLOY_DRILL_REPORT.md`、`deploy/helm/` |
 | P66 | 移动端适配（响应式断点 / 底部导航+抽屉 / 全屏事件确认 / 移动视频预览 / 概览 / E2E 截图） | `docs/API_P66.md`、`docs/screenshots/p66-*.png` |
+| P67 | VLM 增强（OpenAI 兼容客户端 + mock / 事件截图描述复核 / 自然语言检索意图解析） | `docs/API_P67.md`、`internal/vlm` |
 
 ## 验收与运维文档
 
@@ -57,7 +58,7 @@
 | `docs/OPERATIONS.md` | 部署/备份恢复/升级/排障/错误语义约定 |
 | `docs/PERFORMANCE.md` | 压测矩阵与调优建议 |
 | `docs/CI.md` | CI 流水线、质量门禁、本地等价脚本 |
-| `docs/API_P8.md` … `docs/API_P66.md`、`docs/DEPLOY_K8S.md` | 各阶段 API 增量契约 |
+| `docs/API_P8.md` … `docs/API_P67.md`、`docs/DEPLOY_K8S.md` | 各阶段 API 增量契约 |
 | `docs/GAP_ANALYSIS.md` | 对照方案的缺口审计（2026-12-27） |
 | `docs/ROADMAP_P53_P69.md` | P53→P69 后续开发路线与完成定义 |
 | `docs/screenshots/` | 各阶段界面截图 |

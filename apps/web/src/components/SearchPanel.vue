@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import {
   apiErrorMessage,
   fetchEventSnapshotBlob,
+  parseSearchIntent,
   searchEvents,
   searchSimilarByEvent,
   searchSimilarByImage,
@@ -18,7 +19,7 @@ import {
 } from '../labels'
 import { useTwinStore } from '../store/twin'
 import { pushToast } from '../store/ui'
-import type { EventSearchResponse, EventType, Severity, SimilarEventItem, SimilarEventsResponse, TwinEvent } from '../types'
+import type { AISearchIntentResponse, EventSearchResponse, EventType, Severity, SimilarEventItem, SimilarEventsResponse, TwinEvent } from '../types'
 
 const { state, selectEvent, setSidebarTab } = useTwinStore()
 
@@ -41,6 +42,59 @@ const offset = ref(0)
 const loading = ref(false)
 const error = ref('')
 const result = ref<EventSearchResponse | null>(null)
+
+// ---- P67：自然语言检索（AI 意图解析 → 回填筛选并检索） ----
+const nlQuery = ref('')
+const nlLoading = ref(false)
+const nlError = ref('')
+const nlResult = ref<AISearchIntentResponse | null>(null)
+
+function toLocalInput(iso: string): string {
+  const parsed = new Date(iso)
+  if (Number.isNaN(parsed.getTime())) return ''
+  const pad = (value: number): string => String(value).padStart(2, '0')
+  return `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())}T${pad(parsed.getHours())}:${pad(parsed.getMinutes())}`
+}
+
+function intentSeverityLabel(value: string): string {
+  return (SEVERITY_LABELS as Record<string, string>)[value] ?? value
+}
+
+function intentStatusLabel(value: string): string {
+  return (EVENT_STATUS_LABELS as Record<string, string>)[value] ?? value
+}
+
+async function runNaturalLanguage(): Promise<void> {
+  const query = nlQuery.value.trim()
+  if (!query || nlLoading.value) return
+  nlLoading.value = true
+  nlError.value = ''
+  nlResult.value = null
+  try {
+    const resp = await parseSearchIntent(query, { execute: false })
+    nlResult.value = resp
+    const intent = resp.intent
+    Object.assign(filters, {
+      q: intent.q ?? '',
+      type: intent.type ?? '',
+      severity: intent.severity ?? '',
+      status: intent.status ?? '',
+      areaId: '',
+      cameraId: intent.camera_id ?? '',
+      from: intent.from ? toLocalInput(intent.from) : '',
+      to: intent.to ? toLocalInput(intent.to) : '',
+      minConfidence: '',
+      maxConfidence: '',
+      sort: intent.sort || 'occurred_desc',
+    })
+    attrRows.value = Object.entries(intent.attrs ?? {}).map(([key, value]) => ({ key, value: String(value) }))
+    await runSearch(true)
+  } catch (err) {
+    nlError.value = apiErrorMessage(err)
+  } finally {
+    nlLoading.value = false
+  }
+}
 
 const snapshotUrls = reactive<Record<string, string>>({})
 const pendingThumbs = new Set<string>()
@@ -127,6 +181,9 @@ function resetFilters(): void {
     from: '', to: '', minConfidence: '', maxConfidence: '', sort: 'occurred_desc',
   })
   attrRows.value = []
+  nlQuery.value = ''
+  nlResult.value = null
+  nlError.value = ''
   void runSearch(true)
 }
 
@@ -241,6 +298,43 @@ onBeforeUnmount(() => {
       </div>
       <button class="ghost-btn" :disabled="loading" @click="runSearch(true)">{{ loading ? '检索中…' : '检索' }}</button>
     </header>
+
+    <details class="wall-config search-nl" open data-ai-search>
+      <summary>自然语言检索 · AI 意图解析</summary>
+      <div class="search-nl-row">
+        <input
+          v-model="nlQuery"
+          type="text"
+          placeholder="例如：最近2小时 严重 蓝色车辆 CAM-001"
+          aria-label="自然语言检索"
+          maxlength="500"
+          @keyup.enter="runNaturalLanguage"
+        />
+        <button class="primary-btn" type="button" :disabled="nlLoading || !nlQuery.trim()" @click="runNaturalLanguage">
+          {{ nlLoading ? '解析中…' : 'AI 解析并检索' }}
+        </button>
+      </div>
+      <p class="wall-hint">
+        支持：事件类型（人员/车辆/入侵/烟雾/未戴安全帽）、等级（严重/警告/提示）、状态（待处置/已确认/已关闭/误报）、相机（CAM-001 或相机名）、
+        相对时间（最近2小时/今天/昨天/近7天）、颜色/车牌/attr.键=值、引号关键词。解析后自动回填下方筛选条件并检索；当前使用 mock 或 OpenAI 兼容 VLM。
+      </p>
+      <p v-if="nlError" class="form-error">意图解析失败：{{ nlError }}</p>
+      <div v-if="nlResult" class="search-nl-result" data-ai-intent="1">
+        <div class="search-nl-chips">
+          <span class="search-chip">provider: {{ nlResult.provider.name }} / {{ nlResult.provider.model }}</span>
+          <span v-if="nlResult.intent.type" class="search-chip">类型 {{ eventTypeLabel(nlResult.intent.type) }}</span>
+          <span v-if="nlResult.intent.severity" class="search-chip">等级 {{ intentSeverityLabel(nlResult.intent.severity) }}</span>
+          <span v-if="nlResult.intent.status" class="search-chip">状态 {{ intentStatusLabel(nlResult.intent.status) }}</span>
+          <span v-if="nlResult.intent.camera_code" class="search-chip">相机 {{ nlResult.intent.camera_code }}</span>
+          <span v-if="nlResult.intent.q" class="search-chip">关键词 {{ nlResult.intent.q }}</span>
+          <span v-for="(value, key) in (nlResult.intent.attrs ?? {})" :key="key" class="search-chip">{{ key }}={{ value }}</span>
+          <span v-if="nlResult.intent.from" class="search-chip">起 {{ formatDateTime(nlResult.intent.from) }}</span>
+          <span v-if="nlResult.intent.to" class="search-chip">止 {{ formatDateTime(nlResult.intent.to) }}</span>
+        </div>
+        <p class="wall-hint">{{ nlResult.intent.explanation }}</p>
+        <p v-if="nlResult.warning" class="form-error">{{ nlResult.warning }}</p>
+      </div>
+    </details>
 
     <form class="search-filters" @submit.prevent="runSearch(true)">
       <div class="search-grid">
