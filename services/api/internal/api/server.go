@@ -73,6 +73,7 @@ type Server struct {
 	exports               *exportStore
 	replicaID             string
 	exportHeartbeat       int
+	oauthTokenTTL         time.Duration
 	overviewCache         *overviewCache
 	exportPresignTTL      time.Duration
 	media                 *media.Gateway
@@ -166,6 +167,27 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/cameras/{id}/onvif", s.handleGetCameraOnvif)
 	mux.HandleFunc("GET /api/gb28181/streams", s.handleGB28181Streams)
 	mux.HandleFunc("POST /api/gb28181/import", s.handleGB28181Import)
+	mux.HandleFunc("POST /oauth/token", s.handleOAuthToken)
+	mux.HandleFunc("GET /api/integrations/adapters", s.handleListIntegrationAdapters)
+	mux.HandleFunc("POST /api/integrations/adapters", s.handleCreateIntegrationAdapter)
+	mux.HandleFunc("GET /api/integrations/adapters/{id}", s.handleGetIntegrationAdapter)
+	mux.HandleFunc("PATCH /api/integrations/adapters/{id}", s.handleUpdateIntegrationAdapter)
+	mux.HandleFunc("DELETE /api/integrations/adapters/{id}", s.handleDeleteIntegrationAdapter)
+	mux.HandleFunc("POST /api/integrations/adapters/{id}/rotate-secret", s.handleRotateIntegrationSecret)
+	mux.HandleFunc("POST /api/integrations/adapters/{id}/test", s.handleTestIntegrationAdapter)
+	mux.HandleFunc("GET /api/integrations/deliveries", s.handleListIntegrationDeliveries)
+	mux.HandleFunc("GET /api/oauth/clients", s.handleListOAuthClients)
+	mux.HandleFunc("POST /api/oauth/clients", s.handleCreateOAuthClient)
+	mux.HandleFunc("PATCH /api/oauth/clients/{id}", s.handleUpdateOAuthClient)
+	mux.HandleFunc("DELETE /api/oauth/clients/{id}", s.handleDeleteOAuthClient)
+	mux.HandleFunc("POST /api/oauth/clients/{id}/rotate-secret", s.handleRotateOAuthClientSecret)
+	mux.HandleFunc("POST /api/oauth/clients/{id}/revoke-tokens", s.handleRevokeOAuthClientTokens)
+	mux.HandleFunc("GET /api/open/v1", s.handleOpenAPIInfo)
+	mux.HandleFunc("GET /api/open/v1/events", s.handleOpenAPIEvents)
+	mux.HandleFunc("GET /api/open/v1/events/{id}", s.handleOpenAPIEvent)
+	mux.HandleFunc("GET /api/open/v1/cameras", s.handleOpenAPICameras)
+	mux.HandleFunc("GET /api/open/v1/stats/summary", s.handleOpenAPIStatsSummary)
+	mux.HandleFunc("POST /api/open/v1/detections", s.handleOpenAPIIngest)
 	mux.HandleFunc("GET /api/reports/catalog", s.handleReportCatalog)
 	mux.HandleFunc("GET /api/reports/xlsx", s.handleReportExport)
 	mux.HandleFunc("GET /api/reports/schedule", s.handleGetReportSchedule)
@@ -346,6 +368,10 @@ func isOneShotDownloadPath(path string) bool {
 func (s *Server) authenticate(next http.Handler) http.Handler {
 	if !s.auth.Enabled() {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/api/open/") {
+				s.serveOAuthOpenAPI(next, w, r)
+				return
+			}
 			ctx, tenantID, ok := s.resolveTenant(w, r, requestTenant(r))
 			if !ok {
 				return
@@ -356,6 +382,10 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 		})
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/open/") {
+			s.serveOAuthOpenAPI(next, w, r)
+			return
+		}
 		ctx, tenantID, ok := s.resolveTenant(w, r, requestTenant(r))
 		if !ok {
 			return
@@ -364,7 +394,7 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 		r = r.WithContext(ctx)
 		path := r.URL.Path
 		switch path {
-		case "/api/health", "/metrics", "/api/auth/login", "/api/auth/refresh", "/api/auth/logout":
+		case "/api/health", "/metrics", "/api/auth/login", "/api/auth/refresh", "/api/auth/logout", "/oauth/token":
 			next.ServeHTTP(w, r)
 			return
 		case "/api/ingest/detections", "/api/inference/heartbeat":
@@ -1982,6 +2012,7 @@ func (s *Server) acceptIngest(w http.ResponseWriter, r *http.Request, body []byt
 	// from the request lifetime so slow webhooks never block ingest).
 	if len(result.Events) > 0 {
 		s.triggerPlaybooks(r.Context(), ingestTenant, result.Events)
+		s.triggerIntegrations(r.Context(), ingestTenant, result.Events)
 	}
 	s.metrics.ObserveIngest(time.Since(started).Microseconds())
 	events := result.Events

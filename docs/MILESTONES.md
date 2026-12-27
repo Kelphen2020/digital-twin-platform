@@ -1,4 +1,4 @@
-# 里程碑索引（P0 → P62）
+# 里程碑索引（P0 → P63）
 
 每个阶段都有独立契约文档、验收记录与提交；本页是快速导航。
 
@@ -43,6 +43,7 @@
 | P60 | 目标检索增强（事件属性 / 结构化搜索 / 以图搜图 / 轨迹同行） | `docs/API_P60.md` |
 | P61 | 设备运维（在线率 / 图像质量诊断 / 录像完整性 / 维保提醒 / 设备工单） | `docs/API_P61.md` |
 | P62 | 统计报表增强（xlsx 导出 / 安全设备考核 / 周报月报定时推送 / 投递记录） | `docs/API_P62.md` |
+| P63 | 第三方集成 + OAuth2（client_credentials 开放 API / 客户端管理 / Webhook 适配器签名重试审计） | `docs/API_P63.md` |
 
 ## 验收与运维文档
 
@@ -53,7 +54,7 @@
 | `docs/OPERATIONS.md` | 部署/备份恢复/升级/排障/错误语义约定 |
 | `docs/PERFORMANCE.md` | 压测矩阵与调优建议 |
 | `docs/CI.md` | CI 流水线、质量门禁、本地等价脚本 |
-| `docs/API_P8.md` … `docs/API_P62.md` | 各阶段 API 增量契约 |
+| `docs/API_P8.md` … `docs/API_P63.md` | 各阶段 API 增量契约 |
 | `docs/GAP_ANALYSIS.md` | 对照方案的缺口审计（2026-12-27） |
 | `docs/ROADMAP_P53_P69.md` | P53→P69 后续开发路线与完成定义 |
 | `docs/screenshots/` | 各阶段界面截图 |

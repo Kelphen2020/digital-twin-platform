@@ -136,6 +136,24 @@ type Store interface {
 	AddRecordingSegment(ctx context.Context, segment model.RecordingSegment) (bool, error)
 	DeleteRecordingSegment(ctx context.Context, id string) (bool, error)
 	DeleteRecordingSegmentsBefore(ctx context.Context, before time.Time) ([]model.RecordingSegment, error)
+	// P63.0 OAuth2 clients/tokens + outbound integration adapters.
+	CreateOAuthClient(ctx context.Context, client model.OAuthClient) error
+	GetOAuthClient(ctx context.Context, id string) (model.OAuthClient, bool, error)
+	GetOAuthClientByClientID(ctx context.Context, clientID string) (model.OAuthClient, bool, error)
+	ListOAuthClients(ctx context.Context) ([]model.OAuthClient, error)
+	UpdateOAuthClient(ctx context.Context, client model.OAuthClient) (bool, error)
+	UpdateOAuthClientSecret(ctx context.Context, id, secretHash, secretPrefix string, updatedAt time.Time) (bool, error)
+	DeleteOAuthClient(ctx context.Context, id string) (bool, error)
+	CreateOAuthAccessToken(ctx context.Context, token model.OAuthAccessToken) error
+	GetOAuthAccessTokenByHash(ctx context.Context, tokenHash string) (model.OAuthAccessToken, bool, error)
+	RevokeOAuthClientTokens(ctx context.Context, clientRef string) (int64, error)
+	CreateIntegrationAdapter(ctx context.Context, adapter model.IntegrationAdapter) error
+	GetIntegrationAdapter(ctx context.Context, id string) (model.IntegrationAdapter, bool, error)
+	ListIntegrationAdapters(ctx context.Context) ([]model.IntegrationAdapter, error)
+	UpdateIntegrationAdapter(ctx context.Context, adapter model.IntegrationAdapter) (bool, error)
+	DeleteIntegrationAdapter(ctx context.Context, id string) (bool, error)
+	CreateIntegrationDelivery(ctx context.Context, delivery model.IntegrationDelivery) error
+	ListIntegrationDeliveries(ctx context.Context, filter IntegrationDeliveryFilter) ([]model.IntegrationDelivery, error)
 	// P62.0 reports: persisted weekly/monthly report runs.
 	CreateReportRun(ctx context.Context, run model.ReportRun) error
 	ListReportRuns(ctx context.Context, limit int) ([]model.ReportRun, error)
@@ -218,6 +236,10 @@ type memoryState struct {
 	qualityChecks []model.QualityCheck
 	deviceTickets []model.DeviceTicket
 	reportRuns    []model.ReportRun
+	oauthClients  map[string]model.OAuthClient
+	oauthTokens   map[string]model.OAuthAccessToken
+	adapters      map[string]model.IntegrationAdapter
+	deliveries    []model.IntegrationDelivery
 }
 
 // Memory is the in-memory Store used without a database.
@@ -273,6 +295,9 @@ func newMemoryState() *memoryState {
 		recordings:    make(map[string]model.RecordingSegment),
 		onvifDevices:  make(map[string]model.OnvifDevice),
 		gbDevices:     make(map[string]model.GB28181Device),
+		oauthClients:  make(map[string]model.OAuthClient),
+		oauthTokens:   make(map[string]model.OAuthAccessToken),
+		adapters:      make(map[string]model.IntegrationAdapter),
 		playbooks:     make(map[string]model.Playbook),
 		snapshots:     make(map[string]model.EventSnapshot),
 		maintenance:   make(map[string]model.CameraMaintenance),
@@ -2845,4 +2870,317 @@ func (m *Memory) GetReportRun(ctx context.Context, id string) (model.ReportRun, 
 		}
 	}
 	return model.ReportRun{}, false, nil
+}
+
+// ---- P63.0: OAuth2 clients & tokens ----------------------------------------
+
+// IntegrationDeliveryFilter narrows integration delivery listings.
+type IntegrationDeliveryFilter struct {
+	AdapterID string
+	EventID   string
+	Limit     int
+}
+
+// CreateOAuthClient stores a new OAuth client (secret hash only).
+func (m *Memory) CreateOAuthClient(ctx context.Context, client model.OAuthClient) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, true)
+	client.TenantID = tenantOf(ctx)
+	state.oauthClients[client.ID] = client
+	return nil
+}
+
+// GetOAuthClient returns a client by internal id.
+func (m *Memory) GetOAuthClient(ctx context.Context, id string) (model.OAuthClient, bool, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return model.OAuthClient{}, false, nil
+	}
+	client, ok := state.oauthClients[id]
+	if !ok || client.TenantID != tenantOf(ctx) {
+		return model.OAuthClient{}, false, nil
+	}
+	return client, true, nil
+}
+
+// GetOAuthClientByClientID returns a client by public client_id.
+func (m *Memory) GetOAuthClientByClientID(ctx context.Context, clientID string) (model.OAuthClient, bool, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return model.OAuthClient{}, false, nil
+	}
+	for _, client := range state.oauthClients {
+		if client.ClientID == clientID && client.TenantID == tenantOf(ctx) {
+			return client, true, nil
+		}
+	}
+	return model.OAuthClient{}, false, nil
+}
+
+// ListOAuthClients returns the tenant's clients ordered by creation time.
+func (m *Memory) ListOAuthClients(ctx context.Context) ([]model.OAuthClient, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return []model.OAuthClient{}, nil
+	}
+	tenant := tenantOf(ctx)
+	out := make([]model.OAuthClient, 0, len(state.oauthClients))
+	for _, client := range state.oauthClients {
+		if client.TenantID == tenant {
+			out = append(out, client)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].CreatedAt.Equal(out[j].CreatedAt) {
+			return out[i].ID < out[j].ID
+		}
+		return out[i].CreatedAt.Before(out[j].CreatedAt)
+	})
+	return out, nil
+}
+
+// UpdateOAuthClient replaces an existing client (keeps CreatedAt).
+func (m *Memory) UpdateOAuthClient(ctx context.Context, client model.OAuthClient) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return false, nil
+	}
+	existing, ok := state.oauthClients[client.ID]
+	if !ok || existing.TenantID != tenantOf(ctx) {
+		return false, nil
+	}
+	client.TenantID = tenantOf(ctx)
+	client.CreatedAt = existing.CreatedAt
+	client.SecretHash = existing.SecretHash
+	client.SecretPrefix = existing.SecretPrefix
+	client.ClientID = existing.ClientID
+	client.CreatedBy = existing.CreatedBy
+	state.oauthClients[client.ID] = client
+	return true, nil
+}
+
+// UpdateOAuthClientSecret replaces only the client's secret hash/prefix.
+func (m *Memory) UpdateOAuthClientSecret(ctx context.Context, id, secretHash, secretPrefix string, updatedAt time.Time) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return false, nil
+	}
+	existing, ok := state.oauthClients[id]
+	if !ok || existing.TenantID != tenantOf(ctx) {
+		return false, nil
+	}
+	existing.SecretHash = secretHash
+	existing.SecretPrefix = secretPrefix
+	existing.UpdatedAt = updatedAt
+	state.oauthClients[id] = existing
+	return true, nil
+}
+
+// DeleteOAuthClient removes a client and its tokens.
+func (m *Memory) DeleteOAuthClient(ctx context.Context, id string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return false, nil
+	}
+	existing, ok := state.oauthClients[id]
+	if !ok || existing.TenantID != tenantOf(ctx) {
+		return false, nil
+	}
+	delete(state.oauthClients, id)
+	for hash, token := range state.oauthTokens {
+		if token.ClientRef == id {
+			delete(state.oauthTokens, hash)
+		}
+	}
+	return true, nil
+}
+
+// CreateOAuthAccessToken stores a newly issued access token (hashed).
+func (m *Memory) CreateOAuthAccessToken(ctx context.Context, token model.OAuthAccessToken) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, true)
+	token.TenantID = tenantOf(ctx)
+	state.oauthTokens[token.TokenHash] = token
+	return nil
+}
+
+// GetOAuthAccessTokenByHash looks a token up across all tenants (the hash is a
+// globally unique primary key; the middleware has no tenant before resolving it).
+func (m *Memory) GetOAuthAccessTokenByHash(ctx context.Context, tokenHash string) (model.OAuthAccessToken, bool, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, state := range m.states {
+		if token, ok := state.oauthTokens[tokenHash]; ok {
+			return token, true, nil
+		}
+	}
+	return model.OAuthAccessToken{}, false, nil
+}
+
+// RevokeOAuthClientTokens marks all active tokens of a client as revoked.
+func (m *Memory) RevokeOAuthClientTokens(ctx context.Context, clientRef string) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return 0, nil
+	}
+	now := time.Now().UTC()
+	var count int64
+	for hash, token := range state.oauthTokens {
+		if token.ClientRef == clientRef && token.TenantID == tenantOf(ctx) && token.RevokedAt == nil {
+			token.RevokedAt = &now
+			state.oauthTokens[hash] = token
+			count++
+		}
+	}
+	return count, nil
+}
+
+// ---- P63.0: integration adapters & deliveries ------------------------------
+
+// CreateIntegrationAdapter stores a new outbound adapter.
+func (m *Memory) CreateIntegrationAdapter(ctx context.Context, adapter model.IntegrationAdapter) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, true)
+	adapter.TenantID = tenantOf(ctx)
+	state.adapters[adapter.ID] = adapter
+	return nil
+}
+
+// GetIntegrationAdapter returns one adapter.
+func (m *Memory) GetIntegrationAdapter(ctx context.Context, id string) (model.IntegrationAdapter, bool, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return model.IntegrationAdapter{}, false, nil
+	}
+	adapter, ok := state.adapters[id]
+	if !ok || adapter.TenantID != tenantOf(ctx) {
+		return model.IntegrationAdapter{}, false, nil
+	}
+	return adapter, true, nil
+}
+
+// ListIntegrationAdapters returns the tenant's adapters ordered by creation.
+func (m *Memory) ListIntegrationAdapters(ctx context.Context) ([]model.IntegrationAdapter, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return []model.IntegrationAdapter{}, nil
+	}
+	tenant := tenantOf(ctx)
+	out := make([]model.IntegrationAdapter, 0, len(state.adapters))
+	for _, adapter := range state.adapters {
+		if adapter.TenantID == tenant {
+			out = append(out, adapter)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].CreatedAt.Equal(out[j].CreatedAt) {
+			return out[i].ID < out[j].ID
+		}
+		return out[i].CreatedAt.Before(out[j].CreatedAt)
+	})
+	return out, nil
+}
+
+// UpdateIntegrationAdapter replaces an adapter (keeps CreatedAt + secret if the
+// caller left Secret empty).
+func (m *Memory) UpdateIntegrationAdapter(ctx context.Context, adapter model.IntegrationAdapter) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return false, nil
+	}
+	existing, ok := state.adapters[adapter.ID]
+	if !ok || existing.TenantID != tenantOf(ctx) {
+		return false, nil
+	}
+	adapter.TenantID = tenantOf(ctx)
+	adapter.CreatedAt = existing.CreatedAt
+	adapter.CreatedBy = existing.CreatedBy
+	if adapter.Secret == "" {
+		adapter.Secret = existing.Secret
+		adapter.SecretHint = existing.SecretHint
+	}
+	state.adapters[adapter.ID] = adapter
+	return true, nil
+}
+
+// DeleteIntegrationAdapter removes an adapter (deliveries are kept).
+func (m *Memory) DeleteIntegrationAdapter(ctx context.Context, id string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return false, nil
+	}
+	existing, ok := state.adapters[id]
+	if !ok || existing.TenantID != tenantOf(ctx) {
+		return false, nil
+	}
+	delete(state.adapters, id)
+	return true, nil
+}
+
+// CreateIntegrationDelivery appends one delivery outcome.
+func (m *Memory) CreateIntegrationDelivery(ctx context.Context, delivery model.IntegrationDelivery) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, true)
+	delivery.TenantID = tenantOf(ctx)
+	state.deliveries = append(state.deliveries, delivery)
+	return nil
+}
+
+// ListIntegrationDeliveries returns deliveries newest first, optionally filtered.
+func (m *Memory) ListIntegrationDeliveries(ctx context.Context, filter IntegrationDeliveryFilter) ([]model.IntegrationDelivery, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return []model.IntegrationDelivery{}, nil
+	}
+	tenant := tenantOf(ctx)
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	out := make([]model.IntegrationDelivery, 0, limit)
+	for i := len(state.deliveries) - 1; i >= 0 && len(out) < limit; i-- {
+		delivery := state.deliveries[i]
+		if delivery.TenantID != tenant {
+			continue
+		}
+		if filter.AdapterID != "" && delivery.AdapterID != filter.AdapterID {
+			continue
+		}
+		if filter.EventID != "" && delivery.EventID != filter.EventID {
+			continue
+		}
+		out = append(out, delivery)
+	}
+	return out, nil
 }

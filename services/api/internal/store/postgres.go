@@ -227,6 +227,10 @@ func (p *Postgres) DeleteTenant(ctx context.Context, id string) (map[string]int,
 		{"event_snapshots", `SELECT count(*) FROM event_snapshots WHERE tenant_id=$1`, `DELETE FROM event_snapshots WHERE tenant_id=$1`},
 		{"camera_quality_checks", `SELECT count(*) FROM camera_quality_checks WHERE tenant_id=$1`, `DELETE FROM camera_quality_checks WHERE tenant_id=$1`},
 		{"report_runs", `SELECT count(*) FROM report_runs WHERE tenant_id=$1`, `DELETE FROM report_runs WHERE tenant_id=$1`},
+		{"oauth_access_tokens", `SELECT count(*) FROM oauth_access_tokens WHERE tenant_id=$1`, `DELETE FROM oauth_access_tokens WHERE tenant_id=$1`},
+		{"oauth_clients", `SELECT count(*) FROM oauth_clients WHERE tenant_id=$1`, `DELETE FROM oauth_clients WHERE tenant_id=$1`},
+		{"integration_deliveries", `SELECT count(*) FROM integration_deliveries WHERE tenant_id=$1`, `DELETE FROM integration_deliveries WHERE tenant_id=$1`},
+		{"integration_adapters", `SELECT count(*) FROM integration_adapters WHERE tenant_id=$1`, `DELETE FROM integration_adapters WHERE tenant_id=$1`},
 		{"camera_maintenance", `SELECT count(*) FROM camera_maintenance WHERE tenant_id=$1`, `DELETE FROM camera_maintenance WHERE tenant_id=$1`},
 		{"device_tickets", `SELECT count(*) FROM device_tickets WHERE tenant_id=$1`, `DELETE FROM device_tickets WHERE tenant_id=$1`},
 		{"playbook_runs", `SELECT count(*) FROM playbook_runs WHERE tenant_id=$1`, `DELETE FROM playbook_runs WHERE tenant_id=$1`},
@@ -3085,4 +3089,365 @@ func (p *Postgres) GetReportRun(ctx context.Context, id string) (model.ReportRun
 		return model.ReportRun{}, false, err
 	}
 	return run, true, nil
+}
+
+// ---- P63.0: OAuth2 clients & tokens ----------------------------------------
+
+const oauthClientColumns = `id, tenant_id, client_id, secret_hash, secret_prefix, name, description, scopes, enabled, created_by, created_at, updated_at, last_used_at`
+
+func scanOAuthClient(row rowScanner) (model.OAuthClient, error) {
+	var client model.OAuthClient
+	var scopesJSON []byte
+	if err := row.Scan(&client.ID, &client.TenantID, &client.ClientID, &client.SecretHash, &client.SecretPrefix,
+		&client.Name, &client.Description, &scopesJSON, &client.Enabled, &client.CreatedBy,
+		&client.CreatedAt, &client.UpdatedAt, &client.LastUsedAt); err != nil {
+		return model.OAuthClient{}, err
+	}
+	if len(scopesJSON) > 0 {
+		_ = json.Unmarshal(scopesJSON, &client.Scopes)
+	}
+	if client.Scopes == nil {
+		client.Scopes = []string{}
+	}
+	return client, nil
+}
+
+// CreateOAuthClient stores a new OAuth client.
+func (p *Postgres) CreateOAuthClient(ctx context.Context, client model.OAuthClient) error {
+	scopesJSON, err := json.Marshal(client.Scopes)
+	if err != nil {
+		return err
+	}
+	if client.Scopes == nil {
+		scopesJSON = []byte("[]")
+	}
+	_, err = p.pool.Exec(ctx, `
+        INSERT INTO oauth_clients (id, tenant_id, client_id, secret_hash, secret_prefix, name, description, scopes, enabled, created_by, created_at, updated_at, last_used_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+		client.ID, tenantOf(ctx), client.ClientID, client.SecretHash, client.SecretPrefix, client.Name,
+		client.Description, scopesJSON, client.Enabled, client.CreatedBy, client.CreatedAt, client.UpdatedAt, client.LastUsedAt)
+	return err
+}
+
+// GetOAuthClient returns a client by internal id.
+func (p *Postgres) GetOAuthClient(ctx context.Context, id string) (model.OAuthClient, bool, error) {
+	client, err := scanOAuthClient(p.pool.QueryRow(ctx, `SELECT `+oauthClientColumns+` FROM oauth_clients WHERE id=$1 AND tenant_id=$2`, id, tenantOf(ctx)))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return model.OAuthClient{}, false, nil
+		}
+		return model.OAuthClient{}, false, err
+	}
+	return client, true, nil
+}
+
+// GetOAuthClientByClientID returns a client by public client_id.
+func (p *Postgres) GetOAuthClientByClientID(ctx context.Context, clientID string) (model.OAuthClient, bool, error) {
+	client, err := scanOAuthClient(p.pool.QueryRow(ctx, `SELECT `+oauthClientColumns+` FROM oauth_clients WHERE client_id=$1 AND tenant_id=$2`, clientID, tenantOf(ctx)))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return model.OAuthClient{}, false, nil
+		}
+		return model.OAuthClient{}, false, err
+	}
+	return client, true, nil
+}
+
+// ListOAuthClients returns the tenant's clients ordered by creation time.
+func (p *Postgres) ListOAuthClients(ctx context.Context) ([]model.OAuthClient, error) {
+	rows, err := p.pool.Query(ctx, `SELECT `+oauthClientColumns+` FROM oauth_clients WHERE tenant_id=$1 ORDER BY created_at, id`, tenantOf(ctx))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]model.OAuthClient, 0, 8)
+	for rows.Next() {
+		client, scanErr := scanOAuthClient(rows)
+		if scanErr != nil {
+			return nil, scanErr
+		}
+		out = append(out, client)
+	}
+	return out, rows.Err()
+}
+
+// UpdateOAuthClient replaces mutable fields (not secret/client_id).
+func (p *Postgres) UpdateOAuthClient(ctx context.Context, client model.OAuthClient) (bool, error) {
+	scopesJSON, err := json.Marshal(client.Scopes)
+	if err != nil {
+		return false, err
+	}
+	if client.Scopes == nil {
+		scopesJSON = []byte("[]")
+	}
+	tag, err := p.pool.Exec(ctx, `
+        UPDATE oauth_clients SET name=$2, description=$3, scopes=$4, enabled=$5, updated_at=$6, last_used_at=$7
+        WHERE id=$1 AND tenant_id=$8`,
+		client.ID, client.Name, client.Description, scopesJSON, client.Enabled, client.UpdatedAt, client.LastUsedAt, tenantOf(ctx))
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+// UpdateOAuthClientSecret replaces only the client's secret hash/prefix.
+func (p *Postgres) UpdateOAuthClientSecret(ctx context.Context, id, secretHash, secretPrefix string, updatedAt time.Time) (bool, error) {
+	tag, err := p.pool.Exec(ctx, `UPDATE oauth_clients SET secret_hash=$2, secret_prefix=$3, updated_at=$4 WHERE id=$1 AND tenant_id=$5`,
+		id, secretHash, secretPrefix, updatedAt, tenantOf(ctx))
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+// DeleteOAuthClient removes a client and its tokens.
+func (p *Postgres) DeleteOAuthClient(ctx context.Context, id string) (bool, error) {
+	tag, err := p.pool.Exec(ctx, `DELETE FROM oauth_clients WHERE id=$1 AND tenant_id=$2`, id, tenantOf(ctx))
+	if err != nil {
+		return false, err
+	}
+	if tag.RowsAffected() == 0 {
+		return false, nil
+	}
+	_, _ = p.pool.Exec(ctx, `DELETE FROM oauth_access_tokens WHERE client_ref=$1 AND tenant_id=$2`, id, tenantOf(ctx))
+	return true, nil
+}
+
+// CreateOAuthAccessToken stores a newly issued access token (hashed).
+func (p *Postgres) CreateOAuthAccessToken(ctx context.Context, token model.OAuthAccessToken) error {
+	scopesJSON, err := json.Marshal(token.Scopes)
+	if err != nil {
+		return err
+	}
+	if token.Scopes == nil {
+		scopesJSON = []byte("[]")
+	}
+	_, err = p.pool.Exec(ctx, `
+        INSERT INTO oauth_access_tokens (token_hash, tenant_id, client_id, client_ref, scopes, created_at, expires_at, revoked_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		token.TokenHash, tenantOf(ctx), token.ClientID, token.ClientRef, scopesJSON, token.CreatedAt, token.ExpiresAt, token.RevokedAt)
+	return err
+}
+
+// GetOAuthAccessTokenByHash looks a token up across all tenants.
+func (p *Postgres) GetOAuthAccessTokenByHash(ctx context.Context, tokenHash string) (model.OAuthAccessToken, bool, error) {
+	var token model.OAuthAccessToken
+	var scopesJSON []byte
+	err := p.pool.QueryRow(ctx, `SELECT token_hash, tenant_id, client_id, client_ref, scopes, created_at, expires_at, revoked_at
+        FROM oauth_access_tokens WHERE token_hash=$1`, tokenHash).
+		Scan(&token.TokenHash, &token.TenantID, &token.ClientID, &token.ClientRef, &scopesJSON, &token.CreatedAt, &token.ExpiresAt, &token.RevokedAt)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return model.OAuthAccessToken{}, false, nil
+		}
+		return model.OAuthAccessToken{}, false, err
+	}
+	if len(scopesJSON) > 0 {
+		_ = json.Unmarshal(scopesJSON, &token.Scopes)
+	}
+	return token, true, nil
+}
+
+// RevokeOAuthClientTokens marks all active tokens of a client as revoked.
+func (p *Postgres) RevokeOAuthClientTokens(ctx context.Context, clientRef string) (int64, error) {
+	tag, err := p.pool.Exec(ctx, `UPDATE oauth_access_tokens SET revoked_at=now() WHERE client_ref=$1 AND tenant_id=$2 AND revoked_at IS NULL`, clientRef, tenantOf(ctx))
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
+}
+
+// ---- P63.0: integration adapters & deliveries ------------------------------
+
+const integrationAdapterColumns = `id, tenant_id, name, kind, description, webhook_url, secret, secret_hint, enabled, event_types, severities,
+       timeout_seconds, max_attempts, backoff_seconds, signature_header, created_by, created_at, updated_at,
+       last_delivery_at, last_status, last_error`
+
+func scanIntegrationAdapter(row rowScanner) (model.IntegrationAdapter, error) {
+	var adapter model.IntegrationAdapter
+	var eventTypesJSON, severitiesJSON []byte
+	if err := row.Scan(&adapter.ID, &adapter.TenantID, &adapter.Name, &adapter.Kind, &adapter.Description,
+		&adapter.WebhookURL, &adapter.Secret, &adapter.SecretHint, &adapter.Enabled, &eventTypesJSON, &severitiesJSON,
+		&adapter.TimeoutSeconds, &adapter.MaxAttempts, &adapter.BackoffSeconds, &adapter.SignatureHeader,
+		&adapter.CreatedBy, &adapter.CreatedAt, &adapter.UpdatedAt, &adapter.LastDeliveryAt, &adapter.LastStatus, &adapter.LastError); err != nil {
+		return model.IntegrationAdapter{}, err
+	}
+	if len(eventTypesJSON) > 0 {
+		_ = json.Unmarshal(eventTypesJSON, &adapter.EventTypes)
+	}
+	if len(severitiesJSON) > 0 {
+		_ = json.Unmarshal(severitiesJSON, &adapter.Severities)
+	}
+	if adapter.EventTypes == nil {
+		adapter.EventTypes = []string{}
+	}
+	if adapter.Severities == nil {
+		adapter.Severities = []string{}
+	}
+	return adapter, nil
+}
+
+// CreateIntegrationAdapter stores a new outbound adapter.
+func (p *Postgres) CreateIntegrationAdapter(ctx context.Context, adapter model.IntegrationAdapter) error {
+	eventTypesJSON, err := json.Marshal(adapter.EventTypes)
+	if err != nil {
+		return err
+	}
+	if adapter.EventTypes == nil {
+		eventTypesJSON = []byte("[]")
+	}
+	severitiesJSON, err := json.Marshal(adapter.Severities)
+	if err != nil {
+		return err
+	}
+	if adapter.Severities == nil {
+		severitiesJSON = []byte("[]")
+	}
+	_, err = p.pool.Exec(ctx, `
+        INSERT INTO integration_adapters (id, tenant_id, name, kind, description, webhook_url, secret, secret_hint, enabled,
+            event_types, severities, timeout_seconds, max_attempts, backoff_seconds, signature_header, created_by,
+            created_at, updated_at, last_delivery_at, last_status, last_error)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
+		adapter.ID, tenantOf(ctx), adapter.Name, adapter.Kind, adapter.Description, adapter.WebhookURL, adapter.Secret,
+		adapter.SecretHint, adapter.Enabled, eventTypesJSON, severitiesJSON, adapter.TimeoutSeconds, adapter.MaxAttempts,
+		adapter.BackoffSeconds, adapter.SignatureHeader, adapter.CreatedBy, adapter.CreatedAt, adapter.UpdatedAt,
+		adapter.LastDeliveryAt, adapter.LastStatus, adapter.LastError)
+	return err
+}
+
+// GetIntegrationAdapter returns one adapter.
+func (p *Postgres) GetIntegrationAdapter(ctx context.Context, id string) (model.IntegrationAdapter, bool, error) {
+	adapter, err := scanIntegrationAdapter(p.pool.QueryRow(ctx, `SELECT `+integrationAdapterColumns+` FROM integration_adapters WHERE id=$1 AND tenant_id=$2`, id, tenantOf(ctx)))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return model.IntegrationAdapter{}, false, nil
+		}
+		return model.IntegrationAdapter{}, false, err
+	}
+	return adapter, true, nil
+}
+
+// ListIntegrationAdapters returns the tenant's adapters ordered by creation.
+func (p *Postgres) ListIntegrationAdapters(ctx context.Context) ([]model.IntegrationAdapter, error) {
+	rows, err := p.pool.Query(ctx, `SELECT `+integrationAdapterColumns+` FROM integration_adapters WHERE tenant_id=$1 ORDER BY created_at, id`, tenantOf(ctx))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]model.IntegrationAdapter, 0, 8)
+	for rows.Next() {
+		adapter, scanErr := scanIntegrationAdapter(rows)
+		if scanErr != nil {
+			return nil, scanErr
+		}
+		out = append(out, adapter)
+	}
+	return out, rows.Err()
+}
+
+// UpdateIntegrationAdapter replaces an adapter.
+func (p *Postgres) UpdateIntegrationAdapter(ctx context.Context, adapter model.IntegrationAdapter) (bool, error) {
+	eventTypesJSON, err := json.Marshal(adapter.EventTypes)
+	if err != nil {
+		return false, err
+	}
+	if adapter.EventTypes == nil {
+		eventTypesJSON = []byte("[]")
+	}
+	severitiesJSON, err := json.Marshal(adapter.Severities)
+	if err != nil {
+		return false, err
+	}
+	if adapter.Severities == nil {
+		severitiesJSON = []byte("[]")
+	}
+	var secret any
+	if adapter.Secret != "" {
+		secret = adapter.Secret
+	}
+	tag, err := p.pool.Exec(ctx, `
+        UPDATE integration_adapters SET name=$2, kind=$3, description=$4, webhook_url=$5,
+            secret=COALESCE($6, secret), secret_hint=$7, enabled=$8, event_types=$9, severities=$10,
+            timeout_seconds=$11, max_attempts=$12, backoff_seconds=$13, signature_header=$14, updated_at=$15,
+            last_delivery_at=$16, last_status=$17, last_error=$18
+        WHERE id=$1 AND tenant_id=$19`,
+		adapter.ID, adapter.Name, adapter.Kind, adapter.Description, adapter.WebhookURL, secret, adapter.SecretHint,
+		adapter.Enabled, eventTypesJSON, severitiesJSON, adapter.TimeoutSeconds, adapter.MaxAttempts,
+		adapter.BackoffSeconds, adapter.SignatureHeader, adapter.UpdatedAt, adapter.LastDeliveryAt,
+		adapter.LastStatus, adapter.LastError, tenantOf(ctx))
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+// DeleteIntegrationAdapter removes an adapter (deliveries are kept).
+func (p *Postgres) DeleteIntegrationAdapter(ctx context.Context, id string) (bool, error) {
+	tag, err := p.pool.Exec(ctx, `DELETE FROM integration_adapters WHERE id=$1 AND tenant_id=$2`, id, tenantOf(ctx))
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+const integrationDeliveryColumns = `id, tenant_id, adapter_id, adapter_name, kind, event_id, event_type, severity, camera_id, camera_code,
+       status, attempts, http_status, duration_ms, error, request_sha256, response_snippet, triggered_by, created_at`
+
+func scanIntegrationDelivery(row rowScanner) (model.IntegrationDelivery, error) {
+	var delivery model.IntegrationDelivery
+	err := row.Scan(&delivery.ID, &delivery.TenantID, &delivery.AdapterID, &delivery.AdapterName, &delivery.Kind,
+		&delivery.EventID, &delivery.EventType, &delivery.Severity, &delivery.CameraID, &delivery.CameraCode,
+		&delivery.Status, &delivery.Attempts, &delivery.HTTPStatus, &delivery.DurationMS, &delivery.Error,
+		&delivery.RequestSHA256, &delivery.ResponseSnippet, &delivery.TriggeredBy, &delivery.CreatedAt)
+	return delivery, err
+}
+
+// CreateIntegrationDelivery appends one delivery outcome.
+func (p *Postgres) CreateIntegrationDelivery(ctx context.Context, delivery model.IntegrationDelivery) error {
+	_, err := p.pool.Exec(ctx, `
+        INSERT INTO integration_deliveries (id, tenant_id, adapter_id, adapter_name, kind, event_id, event_type, severity,
+            camera_id, camera_code, status, attempts, http_status, duration_ms, error, request_sha256, response_snippet, triggered_by, created_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+		delivery.ID, tenantOf(ctx), delivery.AdapterID, delivery.AdapterName, delivery.Kind, delivery.EventID,
+		delivery.EventType, delivery.Severity, delivery.CameraID, delivery.CameraCode, delivery.Status, delivery.Attempts,
+		delivery.HTTPStatus, delivery.DurationMS, delivery.Error, delivery.RequestSHA256, delivery.ResponseSnippet,
+		delivery.TriggeredBy, delivery.CreatedAt)
+	return err
+}
+
+// ListIntegrationDeliveries returns deliveries newest first, optionally filtered.
+func (p *Postgres) ListIntegrationDeliveries(ctx context.Context, filter IntegrationDeliveryFilter) ([]model.IntegrationDelivery, error) {
+	query := `SELECT ` + integrationDeliveryColumns + ` FROM integration_deliveries WHERE tenant_id=$1`
+	args := []any{tenantOf(ctx)}
+	if filter.AdapterID != "" {
+		args = append(args, filter.AdapterID)
+		query += fmt.Sprintf(` AND adapter_id=$%d`, len(args))
+	}
+	if filter.EventID != "" {
+		args = append(args, filter.EventID)
+		query += fmt.Sprintf(` AND event_id=$%d`, len(args))
+	}
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	args = append(args, limit)
+	query += fmt.Sprintf(` ORDER BY created_at DESC, id DESC LIMIT $%d`, len(args))
+	rows, err := p.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]model.IntegrationDelivery, 0, limit)
+	for rows.Next() {
+		delivery, scanErr := scanIntegrationDelivery(rows)
+		if scanErr != nil {
+			return nil, scanErr
+		}
+		out = append(out, delivery)
+	}
+	return out, rows.Err()
 }

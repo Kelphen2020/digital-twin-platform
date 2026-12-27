@@ -946,7 +946,7 @@ export interface ReplayFeedItem {
   receivedAt: number
 }
 
-export type SidebarTab = 'events' | 'stats' | 'orders' | 'duty' | 'settings' | 'audit' | 'bus' | 'users' | 'tenant' | 'overview' | 'wall' | 'integrations' | 'governance' | 'playbooks' | 'search' | 'ops' | 'reports'
+export type SidebarTab = 'events' | 'stats' | 'orders' | 'duty' | 'settings' | 'audit' | 'bus' | 'users' | 'tenant' | 'overview' | 'wall' | 'integrations' | 'governance' | 'playbooks' | 'search' | 'ops' | 'reports' | 'thirdparty'
 
 /** GET /api/tenants/{id}/overview 的响应（P37.0 内嵌运维面板）。 */
 export interface TenantOverview {
@@ -1565,4 +1565,92 @@ export interface ReportRun {
   size_bytes: number
   has_file: boolean
   summary?: Record<string, unknown>
+}
+
+
+/** P63：OAuth2 客户端。 */
+export interface OAuthClient {
+  id: string
+  client_id: string
+  name: string
+  description: string
+  scopes: string[]
+  enabled: boolean
+  secret_prefix?: string
+  created_by?: string
+  created_at: string
+  updated_at: string
+  last_used_at?: string | null
+}
+
+export interface OAuthScopeInfo {
+  value: string
+  label: string
+  description?: string
+}
+
+export interface OAuthClientListResponse {
+  items: OAuthClient[]
+  scopes: OAuthScopeInfo[]
+  default_scopes: string[]
+  token_endpoint: string
+}
+
+export interface OAuthClientSecretResponse {
+  item: OAuthClient
+  client_id: string
+  client_secret: string
+  secret_shown_once: boolean
+  revoked_tokens?: number
+}
+
+/** P63：集成适配器（消防/门禁/广播/EAM/MES/通用）。 */
+export interface IntegrationAdapter {
+  id: string
+  name: string
+  kind: string
+  description: string
+  webhook_url: string
+  secret_hint?: string
+  enabled: boolean
+  event_types: string[]
+  severities: string[]
+  timeout_seconds: number
+  max_attempts: number
+  backoff_seconds: number
+  signature_header: string
+  created_by?: string
+  created_at: string
+  updated_at: string
+  last_delivery_at?: string | null
+  last_status?: string
+  last_error?: string
+}
+
+export interface IntegrationAdapterListResponse {
+  items: IntegrationAdapter[]
+  kinds: { value: string; label: string }[]
+  event_types: string[]
+  severities: string[]
+}
+
+export interface IntegrationDelivery {
+  id: string
+  adapter_id: string
+  adapter_name?: string
+  kind?: string
+  event_id: string
+  event_type?: string
+  severity?: string
+  camera_id?: string
+  camera_code?: string
+  status: string
+  attempts: number
+  http_status?: number
+  duration_ms: number
+  error?: string
+  request_sha256?: string
+  response_snippet?: string
+  triggered_by: string
+  created_at: string
 }

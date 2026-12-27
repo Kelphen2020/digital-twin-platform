@@ -216,6 +216,23 @@ python3 services/inference/infer_service.py --api http://127.0.0.1:8080 \
 - 飞书模板：文本包含 `[周报]`/`[月报]`、周期、事件/严重/警告/关闭率/设备在线/图像异常/待处理工单与下载链接；
   真正以文件形式发飞书需应用 API（外部集成，未包含）。
 
+### 2.10 第三方集成与 OAuth2（P63）
+
+- **OAuth2 客户端**（管理员，侧栏「第三方」→ OAuth2 客户端）：新建客户端（名称/描述/scopes）→ 一次性显示 `client_id` + `client_secret`
+  （secret 只存 SHA-256，丢失只能轮换）；`轮换密钥` 会返回新 secret 并撤销旧令牌；`撤销令牌`/`停用`/`删除` 立即使令牌失效。
+  第三方换取令牌：`POST /oauth/token`（`grant_type=client_credentials&client_id=…&client_secret=…[&scope=…]`，或 Basic 认证）→ Bearer token（默认 3600s）。
+- **开放 API**（`Authorization: Bearer <OAuth access token>`，JWT 不可用）：`GET /api/open/v1`（发现）、`/api/open/v1/events`、`/events/{id}`、
+  `/cameras`（脱敏）、`/stats/summary?days=7`、`POST /api/open/v1/detections`（OAuth 版 ingest）。scope：`events:read`、`cameras:read`、`stats:read`、`ingest:write`。
+- **集成适配器**（管理员）：新建适配器（消防/门禁/广播/EAM/MES/通用）→ 填 Webhook URL、可选 secret（留空自动生成，仅一次显示）、
+  事件类型/等级过滤、超时、最多尝试次数、退避秒、签名头；`测试投递` 用最新事件同步投递一次；`轮换密钥`；`停用/启用`；`删除`（历史投递保留）。
+  事件入库会异步投递到匹配的已启用适配器。
+- **签名验证**（接收方）：`X-DTP-Timestamp` + `.` + 原始请求体，用共享 secret 做 HMAC-SHA256，`X-DTP-Signature: sha256=<hex>`；
+  同时有 `X-DTP-Delivery-ID`（同一次投递所有重试相同，可幂等去重）、`X-DTP-Adapter`、`X-DTP-Event-ID`；重试失败可在投递记录查看 attempts/http/error。
+- **投递记录**：按事件 ID 过滤；每条含状态/适配器/触发方式(auto|manual)/尝试次数/HTTP/耗时/错误/响应片段；`GET /api/integrations/deliveries`。
+- 接口：`/oauth/token`、`/api/oauth/clients*`、`/api/open/v1/*`、`/api/integrations/adapters*`、`/api/integrations/deliveries`。
+- 说明：适配器 secret 明文存 DB（出站签名需要；列表不返回）；仅出站 webhook、无厂商 SDK；自动投递为内存 goroutine（进程退出可能丢在途）；
+  `make smoke` 前若有启用的适配器，可临时停用以免 smoke 事件触发外部投递（CI 新库无适配器）。
+
 ### 2.1 多副本产物存储（P44）
 
 默认导出产物写在本地 `EXPORT_DIR`。多副本部署有两种共享方式：

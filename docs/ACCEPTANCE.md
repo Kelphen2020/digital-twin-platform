@@ -2254,3 +2254,26 @@ q 为 ILIKE；facets 上限 5000；同行仅同相机/依赖 track_id+世界坐�
 见 `docs/API_P62.md` §8：自研 xlsx 无公式/图表/合并等；人流/车辆为事件计数代理；考核为启发式公式；滚动窗口/服务器本地时区；
 调度器单副本假设（多副本可能重复投递）；feishu 仅文本+链接、无真实机器人/邮件投递；generic base64 体积；webhook 明文存储无签名；
 运行记录/下载仅 admin；CI 不依赖 openpyxl（可选 skip）。
+
+---
+
+# P63.0 验收记录（2026-12-28 凌晨）
+
+## 216. 第三方集成 + OAuth2
+
+| 项 | 说明 | 证据 |
+|---|---|---|
+| OAuth2 client_credentials | 迁移 029 `oauth_clients`/`oauth_access_tokens`；`POST /oauth/token`（form/Basic，grant 校验，scope 收窄，3600s TTL，错误语义）；令牌哈希存储；过期/撤销/停用校验 | `TestOAuthClientCredentialsAndOpenAPI` + 实机 token 200 |
+| 客户端管理 | `GET/POST/PATCH/DELETE /api/oauth/clients`、`rotate-secret`、`revoke-tokens`（admin）；secret 仅一次返回+前缀；轮换/停用撤销旧令牌；审计 | 单测 + 实机客户端创建 |
+| 开放 API | `/api/open/v1` 发现 + events 列表/详情（type/attr/from-to/limit 等）+ cameras（脱敏）+ stats + detections（OAuth ingest）；scope 强制；JWT 拒绝 | 单测 + 实机（events 3/cameras 6/stats 3/ingest 202） |
+| 集成适配器 | 迁移 029 `integration_adapters`/`integration_deliveries`；6 种 kind；CRUD/rotate-secret/test/deliveries；校验 | `TestIntegrationAdaptersDelivery` + 实机 2 适配器 |
+| 签名/重试/审计 | `X-DTP-*` headers；`sha256=HMAC(secret, timestamp+"."+body)`；max_attempts/backoff/timeout；失败记录 attempts/http/error；`integration.deliver` 审计；删除保留历史 | 单测精确签名校验、重试 3 次成功、始终 500 失败；实机自动 success + 不可达 failed attempts 2 |
+| 自动触发 | ingest/开放 ingest 后异步匹配 event_types/severities 投递；不阻塞；停用/不匹配不触发 | `TestIntegrationAutoTrigger` + 实机 smoke 事件自动投递 `/fire` |
+| 前端 | 侧栏「第三方」：OAuth 客户端（secret 一次性横幅/轮换/撤销/删除/新建弹窗）、适配器（新建/编辑/测试投递/轮换/停用/删除）、投递记录过滤 | 浏览器 E2E + 2 截图 |
+| 修复 | P62 报表测试跨本地午夜的偶发失败（人流日趋势断言固定 1 天，实际 ±3h 事件跨日 → 1–2 天）；已改为 1–2 天容差并通过 CI-sim 复跑 | `TestReportExportTypesAndContent` |
+| 回归 | go test、golangci-lint、pnpm typecheck/lint/build、make smoke 263、CI 6 job、CI 无 ffmpeg 覆盖率 | 见 CI |
+
+## 217. 已知限制（P63.0）
+
+见 `docs/API_P63.md` §6：仅 client_credentials/无 OIDC；开放 API 端点有限、无按请求审计/按客户端限流；适配器 secret 明文存储（列表不返回）；
+适配器仅出站 Webhook（无厂商 SDK/入站/自定义模板/持久队列/死信）；自动投递 goroutine 在进程退出可能丢失在途；无投递导出/清理；真实系统对接属外部依赖。

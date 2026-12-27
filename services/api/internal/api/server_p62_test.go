@@ -302,8 +302,10 @@ func TestReportExportTypesAndContent(t *testing.T) {
 	if len(pwb.Rows["人流分时"]) != 25 { // header + 24 hours
 		t.Fatalf("people hourly rows: %d", len(pwb.Rows["人流分时"]))
 	}
-	if len(pwb.Rows["人流日趋势"]) != 2 { // header + 1 day
-		t.Fatalf("people daily rows: %d", len(pwb.Rows["人流日趋势"]))
+	// header + 1-2 local days: the seeded events are 3h..2h35m ago, so when the
+	// test runs shortly after local midnight the range spans two calendar days.
+	if daily := len(pwb.Rows["人流日趋势"]); daily < 2 || daily > 3 {
+		t.Fatalf("people daily rows: %d", daily)
 	}
 	_, vdata, _ := export(admin, "vehicles")
 	vwb := parseXLSX(t, vdata)

@@ -929,3 +929,83 @@ type ReportRun struct {
 	HasFile     bool           `json:"has_file"`
 	Summary     map[string]any `json:"summary,omitempty"`
 }
+
+// OAuthClient is a third-party machine client for the OAuth2 client_credentials
+// flow (P63.0). Only the internal id + public client_id are returned; the secret
+// is stored as a SHA-256 hash and shown once at creation/rotation.
+type OAuthClient struct {
+	TenantID     string     `json:"tenant_id,omitempty"`
+	ID           string     `json:"id"`
+	ClientID     string     `json:"client_id"`
+	Name         string     `json:"name"`
+	Description  string     `json:"description"`
+	Scopes       []string   `json:"scopes"`
+	Enabled      bool       `json:"enabled"`
+	SecretHash   string     `json:"-"`
+	SecretPrefix string     `json:"secret_prefix,omitempty"`
+	CreatedBy    string     `json:"created_by,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
+	LastUsedAt   *time.Time `json:"last_used_at,omitempty"`
+}
+
+// OAuthAccessToken is an issued bearer token (stored as SHA-256 hash).
+type OAuthAccessToken struct {
+	TokenHash string     `json:"-"`
+	TenantID  string     `json:"tenant_id,omitempty"`
+	ClientID  string     `json:"client_id"`
+	ClientRef string     `json:"client_ref,omitempty"`
+	Scopes    []string   `json:"scopes"`
+	CreatedAt time.Time  `json:"created_at"`
+	ExpiresAt time.Time  `json:"expires_at"`
+	RevokedAt *time.Time `json:"revoked_at,omitempty"`
+}
+
+// IntegrationAdapter is an outbound HTTP webhook adapter for third-party systems
+// (fire / access / broadcast / EAM / MES / generic; P63.0).
+type IntegrationAdapter struct {
+	TenantID        string     `json:"tenant_id,omitempty"`
+	ID              string     `json:"id"`
+	Name            string     `json:"name"`
+	Kind            string     `json:"kind"`
+	Description     string     `json:"description"`
+	WebhookURL      string     `json:"webhook_url"`
+	Secret          string     `json:"-"`
+	SecretHint      string     `json:"secret_hint,omitempty"`
+	Enabled         bool       `json:"enabled"`
+	EventTypes      []string   `json:"event_types"`
+	Severities      []string   `json:"severities"`
+	TimeoutSeconds  int        `json:"timeout_seconds"`
+	MaxAttempts     int        `json:"max_attempts"`
+	BackoffSeconds  int        `json:"backoff_seconds"`
+	SignatureHeader string     `json:"signature_header"`
+	CreatedBy       string     `json:"created_by,omitempty"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+	LastDeliveryAt  *time.Time `json:"last_delivery_at,omitempty"`
+	LastStatus      string     `json:"last_status,omitempty"`
+	LastError       string     `json:"last_error,omitempty"`
+}
+
+// IntegrationDelivery records one adapter delivery (after retries).
+type IntegrationDelivery struct {
+	TenantID        string    `json:"tenant_id,omitempty"`
+	ID              string    `json:"id"`
+	AdapterID       string    `json:"adapter_id"`
+	AdapterName     string    `json:"adapter_name,omitempty"`
+	Kind            string    `json:"kind,omitempty"`
+	EventID         string    `json:"event_id"`
+	EventType       string    `json:"event_type,omitempty"`
+	Severity        string    `json:"severity,omitempty"`
+	CameraID        string    `json:"camera_id,omitempty"`
+	CameraCode      string    `json:"camera_code,omitempty"`
+	Status          string    `json:"status"` // success | failed
+	Attempts        int       `json:"attempts"`
+	HTTPStatus      int       `json:"http_status,omitempty"`
+	DurationMS      int64     `json:"duration_ms"`
+	Error           string    `json:"error,omitempty"`
+	RequestSHA256   string    `json:"request_sha256,omitempty"`
+	ResponseSnippet string    `json:"response_snippet,omitempty"`
+	TriggeredBy     string    `json:"triggered_by"` // auto | manual
+	CreatedAt       time.Time `json:"created_at"`
+}

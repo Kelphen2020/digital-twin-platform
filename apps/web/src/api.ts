@@ -644,6 +644,122 @@ export async function applyRulesAdvice(
   })
 }
 
+// ---------------- P63：OAuth2 / 第三方集成适配器 ----------------
+
+export async function fetchOAuthClients(): Promise<import('./types').OAuthClientListResponse> {
+  return requestJson('/api/oauth/clients')
+}
+
+export async function createOAuthClient(payload: {
+  name: string
+  description?: string
+  scopes?: string[]
+  enabled?: boolean
+}): Promise<import('./types').OAuthClientSecretResponse> {
+  return requestJson('/api/oauth/clients', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function updateOAuthClient(
+  id: string,
+  payload: { name?: string; description?: string; scopes?: string[]; enabled?: boolean },
+): Promise<{ item: import('./types').OAuthClient }> {
+  return requestJson(`/api/oauth/clients/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function deleteOAuthClient(id: string): Promise<{ ok: boolean }> {
+  return requestJson(`/api/oauth/clients/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+export async function rotateOAuthClientSecret(id: string): Promise<import('./types').OAuthClientSecretResponse> {
+  return requestJson(`/api/oauth/clients/${encodeURIComponent(id)}/rotate-secret`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  })
+}
+
+export async function revokeOAuthClientTokens(id: string): Promise<{ ok: boolean; revoked: number }> {
+  return requestJson(`/api/oauth/clients/${encodeURIComponent(id)}/revoke-tokens`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  })
+}
+
+export async function fetchIntegrationAdapters(): Promise<import('./types').IntegrationAdapterListResponse> {
+  return requestJson('/api/integrations/adapters')
+}
+
+export async function createIntegrationAdapter(payload: Record<string, unknown>): Promise<{
+  item: import('./types').IntegrationAdapter
+  secret: string
+  secret_shown_once: boolean
+}> {
+  return requestJson('/api/integrations/adapters', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function updateIntegrationAdapter(
+  id: string,
+  payload: Record<string, unknown>,
+): Promise<{ item: import('./types').IntegrationAdapter }> {
+  return requestJson(`/api/integrations/adapters/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function deleteIntegrationAdapter(id: string): Promise<{ ok: boolean }> {
+  return requestJson(`/api/integrations/adapters/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+export async function rotateIntegrationSecret(id: string): Promise<{
+  item: import('./types').IntegrationAdapter
+  secret: string
+  secret_shown_once: boolean
+}> {
+  return requestJson(`/api/integrations/adapters/${encodeURIComponent(id)}/rotate-secret`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  })
+}
+
+export async function testIntegrationAdapter(
+  id: string,
+  eventId?: string,
+): Promise<{ delivery: import('./types').IntegrationDelivery; adapter: import('./types').IntegrationAdapter }> {
+  return requestJson(`/api/integrations/adapters/${encodeURIComponent(id)}/test`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(eventId ? { event_id: eventId } : {}),
+  })
+}
+
+export async function fetchIntegrationDeliveries(query: { adapterId?: string; eventId?: string; limit?: number } = {}): Promise<{
+  items: import('./types').IntegrationDelivery[]
+  total: number
+}> {
+  const params = new URLSearchParams()
+  if (query.adapterId) params.set('adapter_id', query.adapterId)
+  if (query.eventId) params.set('event_id', query.eventId)
+  if (query.limit) params.set('limit', String(query.limit))
+  const suffix = params.toString()
+  return requestJson(`/api/integrations/deliveries${suffix ? `?${suffix}` : ''}`)
+}
+
 // ---------------- P62：统计报表 / xlsx ----------------
 
 export async function fetchReportCatalog(): Promise<{ types: import('./types').ReportCatalogItem[]; default_days: number }> {
