@@ -63,6 +63,11 @@ type Store interface {
 	CreateEvents(ctx context.Context, events []model.Event) error
 	AckEvent(ctx context.Context, id string) (model.Event, error)
 	CloseEvent(ctx context.Context, id string) (model.Event, error)
+	ReviewEvent(ctx context.Context, id string) (model.Event, error)
+	MarkEventFalsePositive(ctx context.Context, id string) (model.Event, error)
+	AddEventFeedback(ctx context.Context, feedback model.EventFeedback) error
+	ListEventFeedback(ctx context.Context, filter FeedbackFilter) ([]model.EventFeedback, error)
+	EventVerdictStats(ctx context.Context, from, to time.Time) ([]model.VerdictStat, error)
 	CreateEventAction(ctx context.Context, action model.EventAction) error
 	ListEventActions(ctx context.Context, eventID string) ([]model.EventAction, error)
 	CreateTrackPoints(ctx context.Context, points []model.TrackPoint) error
@@ -173,6 +178,7 @@ type memoryState struct {
 	recordings    map[string]model.RecordingSegment
 	onvifDevices  map[string]model.OnvifDevice
 	gbDevices     map[string]model.GB28181Device
+	feedback      []model.EventFeedback
 }
 
 // Memory is the in-memory Store used without a database.
@@ -576,6 +582,168 @@ func (m *Memory) CloseEvent(ctx context.Context, id string) (model.Event, error)
 	return model.Event{}, model.ErrNotFound
 }
 
+// ReviewEvent moves an event to the "review" (待复核) state.
+func (m *Memory) ReviewEvent(ctx context.Context, id string) (model.Event, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return model.Event{}, model.ErrNotFound
+	}
+	tenant := tenantOf(ctx)
+	for i := range state.events {
+		if state.events[i].ID != id || state.events[i].TenantID != tenant {
+			continue
+		}
+		state.events[i].Status = "review"
+		return state.events[i], nil
+	}
+	return model.Event{}, model.ErrNotFound
+}
+
+// MarkEventFalsePositive marks an event as a human-confirmed false positive.
+func (m *Memory) MarkEventFalsePositive(ctx context.Context, id string) (model.Event, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return model.Event{}, model.ErrNotFound
+	}
+	tenant := tenantOf(ctx)
+	for i := range state.events {
+		if state.events[i].ID != id || state.events[i].TenantID != tenant {
+			continue
+		}
+		now := time.Now().UTC()
+		state.events[i].Status = "false_positive"
+		state.events[i].ClosedAt = &now
+		return state.events[i], nil
+	}
+	return model.Event{}, model.ErrNotFound
+}
+
+// AddEventFeedback appends a human verdict record.
+func (m *Memory) AddEventFeedback(ctx context.Context, feedback model.EventFeedback) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	state := m.state(ctx, true)
+	feedback.TenantID = tenantOf(ctx)
+	state.feedback = append(state.feedback, feedback)
+	return nil
+}
+
+// ListEventFeedback returns verdict records, newest first.
+func (m *Memory) ListEventFeedback(ctx context.Context, filter FeedbackFilter) ([]model.EventFeedback, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return []model.EventFeedback{}, nil
+	}
+	tenant := tenantOf(ctx)
+	out := make([]model.EventFeedback, 0, 16)
+	for _, item := range state.feedback {
+		if item.TenantID != tenant {
+			continue
+		}
+		if filter.CameraID != "" && item.CameraID != filter.CameraID {
+			continue
+		}
+		if filter.Verdict != "" && item.Verdict != filter.Verdict {
+			continue
+		}
+		if !filter.From.IsZero() && item.CreatedAt.Before(filter.From) {
+			continue
+		}
+		if !filter.To.IsZero() && !item.CreatedAt.Before(filter.To) {
+			continue
+		}
+		out = append(out, item)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].CreatedAt.Equal(out[j].CreatedAt) {
+			return out[i].ID > out[j].ID
+		}
+		return out[i].CreatedAt.After(out[j].CreatedAt)
+	})
+	if filter.Limit > 0 && len(out) > filter.Limit {
+		out = out[:filter.Limit]
+	}
+	return out, nil
+}
+
+// EventVerdictStats aggregates events and the latest verdict per event into
+// per-camera/type counts and false-positive rates.
+func (m *Memory) EventVerdictStats(ctx context.Context, from, to time.Time) ([]model.VerdictStat, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	state := m.state(ctx, false)
+	if state == nil {
+		return []model.VerdictStat{}, nil
+	}
+	tenant := tenantOf(ctx)
+	latestVerdict := make(map[string]string, len(state.feedback))
+	latestAt := make(map[string]time.Time, len(state.feedback))
+	for _, item := range state.feedback {
+		if item.TenantID != tenant {
+			continue
+		}
+		if previous, ok := latestAt[item.EventID]; !ok || item.CreatedAt.After(previous) ||
+			(item.CreatedAt.Equal(previous) && item.ID > "") {
+			latestVerdict[item.EventID] = item.Verdict
+			latestAt[item.EventID] = item.CreatedAt
+		}
+	}
+	byKey := make(map[string]*model.VerdictStat)
+	for _, event := range state.events {
+		if event.TenantID != tenant {
+			continue
+		}
+		if !from.IsZero() && event.OccurredAt.Before(from) {
+			continue
+		}
+		if !to.IsZero() && !event.OccurredAt.Before(to) {
+			continue
+		}
+		key := event.CameraID + "\x00" + event.Type
+		stat, ok := byKey[key]
+		if !ok {
+			stat = &model.VerdictStat{CameraID: event.CameraID, CameraCode: event.CameraCode, EventType: event.Type}
+			byKey[key] = stat
+		}
+		stat.Events++
+		switch latestVerdict[event.ID] {
+		case "false_positive":
+			stat.FalsePositives++
+		case "confirmed":
+			stat.Confirmed++
+		}
+	}
+	out := make([]model.VerdictStat, 0, len(byKey))
+	for _, stat := range byKey {
+		if reviewed := stat.FalsePositives + stat.Confirmed; reviewed > 0 {
+			stat.FalsePositiveRate = float64(stat.FalsePositives) / float64(reviewed)
+		}
+		out = append(out, *stat)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].CameraID == out[j].CameraID {
+			return out[i].EventType < out[j].EventType
+		}
+		return out[i].CameraID < out[j].CameraID
+	})
+	return out, nil
+}
+
+// FeedbackFilter narrows feedback listings. Zero times are ignored.
+type FeedbackFilter struct {
+	CameraID string
+	Verdict  string
+	From     time.Time
+	To       time.Time
+	Limit    int
+}
+
 func (m *Memory) CreateEventAction(ctx context.Context, action model.EventAction) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -951,7 +1119,8 @@ func (m *Memory) ReEscalateStale(ctx context.Context, before time.Time, severiti
 		if event.TenantID != tenant {
 			continue
 		}
-		if event.Status == "closed" || event.EscalatedAt == nil || event.ReEscalatedAt != nil {
+		if event.Status == "closed" || event.Status == "false_positive" || event.Status == "review" ||
+			event.EscalatedAt == nil || event.ReEscalatedAt != nil {
 			continue
 		}
 		if event.EscalatedAt.After(before) {
@@ -1654,7 +1823,8 @@ func (m *Memory) EscalateStale(ctx context.Context, before time.Time, severities
 		if event.TenantID != tenant {
 			continue
 		}
-		if event.Status == "closed" || event.EscalatedAt != nil {
+		if event.Status == "closed" || event.Status == "false_positive" || event.Status == "review" ||
+			event.EscalatedAt != nil {
 			continue
 		}
 		if event.OccurredAt.After(before) {

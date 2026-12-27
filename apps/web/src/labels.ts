@@ -41,13 +41,17 @@ export const SEVERITY_COLORS: Record<Severity, string> = {
 export const EVENT_STATUS_LABELS: Record<EventStatus, string> = {
   new: '待处置',
   acked: '已确认',
+  review: '待复核',
   closed: '已关闭',
+  false_positive: '误报',
 }
 
 export const EVENT_STATUS_COLORS: Record<EventStatus, string> = {
   new: '#38bdf8',
   acked: '#22c55e',
+  review: '#a78bfa',
   closed: '#64748b',
+  false_positive: '#f59e0b',
 }
 
 /** 处置动作中文标签。 */
@@ -55,6 +59,9 @@ export const EVENT_ACTION_LABELS: Record<EventActionType, string> = {
   ack: '确认',
   close: '关闭',
   dispatch: '派单',
+  review: '提交复核',
+  false_positive: '标记误报',
+  confirmed: '确认有效',
 }
 
 /** 相机状态中文标签与颜色。 */

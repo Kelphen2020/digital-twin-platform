@@ -222,6 +222,7 @@ func (p *Postgres) DeleteTenant(ctx context.Context, id string) (map[string]int,
 		{"refresh_tokens", `SELECT count(*) FROM refresh_tokens WHERE tenant_id=$1`, `DELETE FROM refresh_tokens WHERE tenant_id=$1`},
 		{"video_wall_presets", `SELECT count(*) FROM video_wall_presets WHERE tenant_id=$1`, `DELETE FROM video_wall_presets WHERE tenant_id=$1`},
 		{"recording_segments", `SELECT count(*) FROM recording_segments WHERE tenant_id=$1`, `DELETE FROM recording_segments WHERE tenant_id=$1`},
+		{"event_feedback", `SELECT count(*) FROM event_feedback WHERE tenant_id=$1`, `DELETE FROM event_feedback WHERE tenant_id=$1`},
 		{"camera_onvif_devices", `SELECT count(*) FROM camera_onvif_devices WHERE tenant_id=$1`, `DELETE FROM camera_onvif_devices WHERE tenant_id=$1`},
 		{"gb28181_devices", `SELECT count(*) FROM gb28181_devices WHERE tenant_id=$1`, `DELETE FROM gb28181_devices WHERE tenant_id=$1`},
 		{"patrol_executions", `SELECT count(*) FROM patrol_executions WHERE tenant_id=$1`, `DELETE FROM patrol_executions WHERE tenant_id=$1`},
@@ -479,6 +480,118 @@ func (p *Postgres) CloseEvent(ctx context.Context, id string) (model.Event, erro
 		return model.Event{}, err
 	}
 	return p.GetEvent(ctx, id)
+}
+
+// ReviewEvent moves an event to the "review" (待复核) state.
+func (p *Postgres) ReviewEvent(ctx context.Context, id string) (model.Event, error) {
+	_, err := p.pool.Exec(ctx, `UPDATE events SET status='review' WHERE id=$1 AND tenant_id=$2`, id, tenantOf(ctx))
+	if err != nil {
+		return model.Event{}, err
+	}
+	return p.GetEvent(ctx, id)
+}
+
+// MarkEventFalsePositive marks an event as a human-confirmed false positive.
+func (p *Postgres) MarkEventFalsePositive(ctx context.Context, id string) (model.Event, error) {
+	_, err := p.pool.Exec(ctx, `UPDATE events SET status='false_positive', closed_at=now() WHERE id=$1 AND tenant_id=$2`, id, tenantOf(ctx))
+	if err != nil {
+		return model.Event{}, err
+	}
+	return p.GetEvent(ctx, id)
+}
+
+// AddEventFeedback appends a human verdict record.
+func (p *Postgres) AddEventFeedback(ctx context.Context, feedback model.EventFeedback) error {
+	_, err := p.pool.Exec(ctx, `
+        INSERT INTO event_feedback (id, tenant_id, event_id, camera_id, camera_code, event_type, severity, verdict, actor, note, created_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+		feedback.ID, tenantOf(ctx), feedback.EventID, feedback.CameraID, feedback.CameraCode,
+		feedback.EventType, feedback.Severity, feedback.Verdict, feedback.Actor, feedback.Note, feedback.CreatedAt)
+	return err
+}
+
+// ListEventFeedback returns verdict records, newest first.
+func (p *Postgres) ListEventFeedback(ctx context.Context, filter FeedbackFilter) ([]model.EventFeedback, error) {
+	query := `SELECT id, event_id, camera_id, camera_code, event_type, severity, verdict, actor, note, created_at, tenant_id
+          FROM event_feedback WHERE tenant_id=$1`
+	args := []any{tenantOf(ctx)}
+	if filter.CameraID != "" {
+		args = append(args, filter.CameraID)
+		query += fmt.Sprintf(` AND camera_id=$%d`, len(args))
+	}
+	if filter.Verdict != "" {
+		args = append(args, filter.Verdict)
+		query += fmt.Sprintf(` AND verdict=$%d`, len(args))
+	}
+	if !filter.From.IsZero() {
+		args = append(args, filter.From)
+		query += fmt.Sprintf(` AND created_at >= $%d`, len(args))
+	}
+	if !filter.To.IsZero() {
+		args = append(args, filter.To)
+		query += fmt.Sprintf(` AND created_at < $%d`, len(args))
+	}
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > 500 {
+		limit = 500
+	}
+	args = append(args, limit)
+	query += fmt.Sprintf(` ORDER BY created_at DESC, id DESC LIMIT $%d`, len(args))
+	rows, err := p.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]model.EventFeedback, 0, 16)
+	for rows.Next() {
+		var item model.EventFeedback
+		if scanErr := rows.Scan(&item.ID, &item.EventID, &item.CameraID, &item.CameraCode, &item.EventType,
+			&item.Severity, &item.Verdict, &item.Actor, &item.Note, &item.CreatedAt, &item.TenantID); scanErr != nil {
+			return nil, scanErr
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+
+// EventVerdictStats aggregates events and each event's latest verdict into
+// per-camera/type counts and false-positive rates.
+func (p *Postgres) EventVerdictStats(ctx context.Context, from, to time.Time) ([]model.VerdictStat, error) {
+	rows, err := p.pool.Query(ctx, `
+        SELECT e.camera_id, MAX(e.camera_code), e.type,
+               count(*)::int,
+               count(*) FILTER (WHERE f.verdict = 'false_positive')::int,
+               count(*) FILTER (WHERE f.verdict = 'confirmed')::int
+          FROM events e
+          LEFT JOIN LATERAL (
+                SELECT verdict FROM event_feedback ef
+                 WHERE ef.tenant_id = e.tenant_id AND ef.event_id = e.id
+                 ORDER BY ef.created_at DESC, ef.id DESC LIMIT 1
+          ) f ON true
+         WHERE e.tenant_id = $1 AND e.occurred_at >= $2 AND e.occurred_at < $3
+         GROUP BY e.camera_id, e.type
+         ORDER BY e.camera_id, e.type`, tenantOf(ctx), from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]model.VerdictStat, 0, 16)
+	for rows.Next() {
+		var stat model.VerdictStat
+		var cameraCode string
+		if scanErr := rows.Scan(&stat.CameraID, &cameraCode, &stat.EventType, &stat.Events, &stat.FalsePositives, &stat.Confirmed); scanErr != nil {
+			return nil, scanErr
+		}
+		stat.CameraCode = cameraCode
+		if reviewed := stat.FalsePositives + stat.Confirmed; reviewed > 0 {
+			stat.FalsePositiveRate = float64(stat.FalsePositives) / float64(reviewed)
+		}
+		out = append(out, stat)
+	}
+	return out, rows.Err()
 }
 
 func (p *Postgres) CreateEventAction(ctx context.Context, action model.EventAction) error {
@@ -794,10 +907,13 @@ func scanEvent(row rowScanner) (model.Event, error) {
 func (p *Postgres) GetCameraRules(ctx context.Context, cameraID string) (model.CameraRules, error) {
 	var rules model.CameraRules
 	var classes, roi []byte
+	var timeThresholds []byte
 	err := p.pool.QueryRow(ctx, `
-        SELECT camera_id, confidence_threshold, dedupe_seconds, enabled_classes, roi, updated_at, tenant_id
+        SELECT camera_id, confidence_threshold, dedupe_seconds, enabled_classes, roi, updated_at, tenant_id,
+               confirm_frames, confirm_window_seconds, min_track_seconds, min_box_area, max_box_area, time_thresholds
         FROM camera_rules WHERE camera_id=$1 AND tenant_id=$2`, cameraID, tenantOf(ctx)).
-		Scan(&rules.CameraID, &rules.ConfidenceThreshold, &rules.DedupeSeconds, &classes, &roi, &rules.UpdatedAt, &rules.TenantID)
+		Scan(&rules.CameraID, &rules.ConfidenceThreshold, &rules.DedupeSeconds, &classes, &roi, &rules.UpdatedAt, &rules.TenantID,
+			&rules.ConfirmFrames, &rules.ConfirmWindowSeconds, &rules.MinTrackSeconds, &rules.MinBoxArea, &rules.MaxBoxArea, &timeThresholds)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return model.CameraRules{}, model.ErrNotFound
@@ -809,6 +925,12 @@ func (p *Postgres) GetCameraRules(ctx context.Context, cameraID string) (model.C
 	}
 	if len(roi) > 0 {
 		_ = json.Unmarshal(roi, &rules.ROI)
+	}
+	if len(timeThresholds) > 0 {
+		_ = json.Unmarshal(timeThresholds, &rules.TimeThresholds)
+	}
+	if rules.TimeThresholds == nil {
+		rules.TimeThresholds = []model.CameraTimeThreshold{}
 	}
 	return rules, nil
 }
@@ -825,17 +947,32 @@ func (p *Postgres) SetCameraRules(ctx context.Context, rules model.CameraRules) 
 			return model.CameraRules{}, err
 		}
 	}
+	timeThresholds, err := json.Marshal(rules.TimeThresholds)
+	if err != nil {
+		return model.CameraRules{}, err
+	}
+	if rules.TimeThresholds == nil {
+		timeThresholds = []byte("[]")
+	}
 	tenant := tenantOf(ctx)
 	_, err = p.pool.Exec(ctx, `
-        INSERT INTO camera_rules (camera_id, confidence_threshold, dedupe_seconds, enabled_classes, roi, updated_at, tenant_id)
-        VALUES ($1,$2,$3,$4,$5,now(),$6)
+        INSERT INTO camera_rules (camera_id, confidence_threshold, dedupe_seconds, enabled_classes, roi, updated_at, tenant_id,
+                                  confirm_frames, confirm_window_seconds, min_track_seconds, min_box_area, max_box_area, time_thresholds)
+        VALUES ($1,$2,$3,$4,$5,now(),$6,$7,$8,$9,$10,$11,$12)
         ON CONFLICT (tenant_id, camera_id) DO UPDATE SET
             confidence_threshold=EXCLUDED.confidence_threshold,
             dedupe_seconds=EXCLUDED.dedupe_seconds,
             enabled_classes=EXCLUDED.enabled_classes,
             roi=EXCLUDED.roi,
+            confirm_frames=EXCLUDED.confirm_frames,
+            confirm_window_seconds=EXCLUDED.confirm_window_seconds,
+            min_track_seconds=EXCLUDED.min_track_seconds,
+            min_box_area=EXCLUDED.min_box_area,
+            max_box_area=EXCLUDED.max_box_area,
+            time_thresholds=EXCLUDED.time_thresholds,
             updated_at=now()`,
-		rules.CameraID, rules.ConfidenceThreshold, rules.DedupeSeconds, classes, roi, tenant)
+		rules.CameraID, rules.ConfidenceThreshold, rules.DedupeSeconds, classes, roi, tenant,
+		rules.ConfirmFrames, rules.ConfirmWindowSeconds, rules.MinTrackSeconds, rules.MinBoxArea, rules.MaxBoxArea, timeThresholds)
 	if err != nil {
 		return model.CameraRules{}, err
 	}
@@ -1011,7 +1148,7 @@ func (p *Postgres) EscalateStale(ctx context.Context, before time.Time, severiti
 	}
 	rows, err := p.pool.Query(ctx, `
         UPDATE events SET escalated_at = now()
-        WHERE tenant_id = $3 AND status <> 'closed' AND escalated_at IS NULL
+        WHERE tenant_id = $3 AND status NOT IN ('closed','false_positive','review') AND escalated_at IS NULL
           AND occurred_at < $1 AND severity = ANY($2)
         RETURNING id, camera_id, camera_code, camera_name, type, severity, confidence,
                   x, y, z, occurred_at, status, closed_at, escalated_at, re_escalated_at, payload, tenant_id`, before, severities, tenantOf(ctx))
@@ -1241,7 +1378,7 @@ func (p *Postgres) ReEscalateStale(ctx context.Context, before time.Time, severi
 	}
 	rows, err := p.pool.Query(ctx, `
         UPDATE events SET re_escalated_at = now()
-        WHERE tenant_id = $3 AND status <> 'closed' AND escalated_at IS NOT NULL AND re_escalated_at IS NULL
+        WHERE tenant_id = $3 AND status NOT IN ('closed','false_positive','review') AND escalated_at IS NOT NULL AND re_escalated_at IS NULL
           AND escalated_at < $1 AND severity = ANY($2)
         RETURNING id, camera_id, camera_code, camera_name, type, severity, confidence,
                   x, y, z, occurred_at, status, closed_at, escalated_at, re_escalated_at, payload, tenant_id`, before, severities, tenantOf(ctx))

@@ -386,16 +386,41 @@ type CameraRules struct {
 	// ROI is a normalized image polygon (0..1). Nil means the full frame.
 	ROI       [][2]float64 `json:"roi"`
 	UpdatedAt *time.Time   `json:"updated_at,omitempty"`
+	// P58 false-positive governance knobs (all zero/empty = disabled).
+	// ConfirmFrames requires N consecutive hits of the same class within
+	// ConfirmWindowSeconds before an event is emitted (1 = no confirmation).
+	ConfirmFrames int `json:"confirm_frames"`
+	// ConfirmWindowSeconds resets the pending confirmation streak after a gap.
+	ConfirmWindowSeconds int `json:"confirm_window_seconds"`
+	// MinTrackSeconds requires the same class to persist for at least this long
+	// before emitting (0 = disabled).
+	MinTrackSeconds float64 `json:"min_track_seconds"`
+	// MinBoxArea / MaxBoxArea bound the normalized bbox area (0 = no bound).
+	MinBoxArea float64 `json:"min_box_area"`
+	MaxBoxArea float64 `json:"max_box_area"`
+	// TimeThresholds overrides the confidence threshold inside daily local-time
+	// windows (first matching window wins; wrap-around midnight supported).
+	TimeThresholds []CameraTimeThreshold `json:"time_thresholds"`
+}
+
+// CameraTimeThreshold is one daily rule window, e.g. 22:00–06:00 threshold 0.8.
+type CameraTimeThreshold struct {
+	Start     string  `json:"start"`
+	End       string  `json:"end"`
+	Threshold float64 `json:"threshold"`
 }
 
 // DefaultCameraRules returns the P0 defaults for a camera without stored rules.
 func DefaultCameraRules(cameraID string) CameraRules {
 	return CameraRules{
-		CameraID:            cameraID,
-		ConfidenceThreshold: 0.6,
-		DedupeSeconds:       5,
-		EnabledClasses:      []string{"person", "vehicle", "intrusion", "smoke", "no_helmet"},
-		ROI:                 nil,
+		CameraID:             cameraID,
+		ConfidenceThreshold:  0.6,
+		DedupeSeconds:        5,
+		EnabledClasses:       []string{"person", "vehicle", "intrusion", "smoke", "no_helmet"},
+		ROI:                  nil,
+		ConfirmFrames:        1,
+		ConfirmWindowSeconds: 10,
+		TimeThresholds:       []CameraTimeThreshold{},
 	}
 }
 
@@ -649,4 +674,31 @@ type GB28181Device struct {
 	SourceURI  string    `json:"source_uri"`
 	CreatedAt  time.Time `json:"created_at"`
 	UpdatedAt  time.Time `json:"updated_at"`
+}
+
+// EventFeedback records a human verdict on an event (P58.0): a false-positive
+// mark or a confirmation that the alert was genuine.
+type EventFeedback struct {
+	TenantID   string    `json:"tenant_id,omitempty"`
+	ID         string    `json:"id"`
+	EventID    string    `json:"event_id"`
+	CameraID   string    `json:"camera_id"`
+	CameraCode string    `json:"camera_code,omitempty"`
+	EventType  string    `json:"event_type"`
+	Severity   string    `json:"severity,omitempty"`
+	Verdict    string    `json:"verdict"` // false_positive | confirmed
+	Actor      string    `json:"actor"`
+	Note       string    `json:"note,omitempty"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
+// VerdictStat aggregates events and human verdicts per camera + event type.
+type VerdictStat struct {
+	CameraID          string  `json:"camera_id"`
+	CameraCode        string  `json:"camera_code,omitempty"`
+	EventType         string  `json:"event_type"`
+	Events            int     `json:"events"`
+	FalsePositives    int     `json:"false_positives"`
+	Confirmed         int     `json:"confirmed"`
+	FalsePositiveRate float64 `json:"false_positive_rate"`
 }

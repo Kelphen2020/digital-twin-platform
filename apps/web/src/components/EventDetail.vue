@@ -22,6 +22,8 @@ const {
   acknowledgeEvent,
   closeEvent,
   dispatchEvent,
+  reviewEvent,
+  submitEventFeedback,
   createOrderFromEvent,
   clearActionError,
   loadEventDetail,
@@ -37,10 +39,11 @@ watch(
   },
 )
 
-type FormMode = 'idle' | 'close' | 'dispatch' | 'order'
+type FormMode = 'idle' | 'close' | 'dispatch' | 'order' | 'false_positive'
 
 const mode = ref<FormMode>('idle')
 const closeNote = ref('')
+const feedbackNote = ref('')
 const dispatchTarget = ref('安保A组')
 const dispatchNote = ref('')
 const orderPriority = ref<OrderPriority>('normal')
@@ -54,9 +57,17 @@ const canCreateOrder = computed(() => can('order:create'))
 const event = computed(() => state.eventDetail ?? selectedEvent.value)
 const actions = computed(() => state.eventActions)
 const isClosed = computed(() => event.value?.status === 'closed')
+const isFalsePositive = computed(() => event.value?.status === 'false_positive')
+const isReview = computed(() => event.value?.status === 'review')
 const canAck = computed(() => canHandle.value && event.value?.status === 'new' && state.actionPending === null)
-const canClose = computed(() => canHandle.value && !!event.value && event.value.status !== 'closed' && state.actionPending === null)
-const canDispatch = computed(() => canHandle.value && !!event.value && state.actionPending === null)
+const canClose = computed(
+  () => canHandle.value && !!event.value && event.value.status !== 'closed' && !isFalsePositive.value && state.actionPending === null,
+)
+const canDispatch = computed(() => canHandle.value && !!event.value && !isFalsePositive.value && state.actionPending === null)
+const canReview = computed(
+  () => canHandle.value && !!event.value && (event.value.status === 'new' || event.value.status === 'acked') && state.actionPending === null,
+)
+const canFeedback = computed(() => canHandle.value && !!event.value && !isFalsePositive.value && state.actionPending === null)
 const ackLabel = computed(() => {
   if (state.actionPending === 'ack') return '确认中…'
   if (event.value?.status === 'acked') return '已确认'
@@ -94,6 +105,37 @@ function startClose(): void {
 function startDispatch(): void {
   mode.value = 'dispatch'
   clearActionError()
+}
+
+function startFalsePositive(): void {
+  mode.value = 'false_positive'
+  feedbackNote.value = ''
+  clearActionError()
+}
+
+/** P58：转待复核。 */
+async function submitReview(): Promise<void> {
+  if (!event.value) return
+  actionSuccess.value = ''
+  if (await reviewEvent(event.value.id)) actionSuccess.value = '已转入待复核'
+}
+
+/** P58：确认告警有效（不改状态，仅记录反馈）。 */
+async function submitConfirmed(): Promise<void> {
+  if (!event.value) return
+  actionSuccess.value = ''
+  if (await submitEventFeedback(event.value.id, 'confirmed')) actionSuccess.value = '已确认有效'
+}
+
+/** P58：标记误报（写反馈 + 状态改 false_positive，停止升级/处置）。 */
+async function submitFalsePositive(): Promise<void> {
+  if (!event.value) return
+  actionSuccess.value = ''
+  if (await submitEventFeedback(event.value.id, 'false_positive', feedbackNote.value)) {
+    actionSuccess.value = '已标记为误报'
+    mode.value = 'idle'
+    feedbackNote.value = ''
+  }
 }
 
 function startOrder(): void {
@@ -215,7 +257,15 @@ function closePanel(): void {
         </button>
         <button class="primary-btn" :disabled="!canDispatch" :title="disabledReason" @click="startDispatch">派单</button>
         <button class="secondary-btn" title="查看告警前后录像" @click="showReplay = true">录像回放</button>
+        <button v-if="canReview" class="secondary-btn" :disabled="state.actionPending !== null" @click="submitReview">
+          {{ isReview ? '待复核' : '转待复核' }}
+        </button>
+        <button v-if="canFeedback" class="secondary-btn" :disabled="state.actionPending !== null" @click="startFalsePositive">标记误报</button>
+        <button v-if="canFeedback" class="secondary-btn" :disabled="state.actionPending !== null" @click="submitConfirmed">确认有效</button>
       </div>
+
+      <p v-if="isFalsePositive" class="role-notice">该事件已标记为误报：不会再触发升级/派单，状态不可再确认或关闭。</p>
+      <p v-else-if="isReview" class="role-notice">该事件待复核：请核实后关闭，或标记为误报并回流为误报样本。</p>
 
       <button
         v-if="canCreateOrder"
@@ -233,6 +283,18 @@ function closePanel(): void {
         </label>
         <div class="action-form-buttons">
           <button class="primary-btn" :disabled="state.actionPending !== null" @click="submitClose">提交关闭</button>
+          <button class="ghost-btn" @click="mode = 'idle'">取消</button>
+        </div>
+      </div>
+
+      <div v-if="mode === 'false_positive'" class="action-form">
+        <label>
+          <span>误报原因 / 备注（可选）</span>
+          <textarea v-model="feedbackNote" rows="2" placeholder="例：树影晃动 / 夜间反光 / 车辆误检" />
+        </label>
+        <p class="form-hint">标记误报后事件状态变为「误报」，并用于相机误报率统计与阈值调优建议。</p>
+        <div class="action-form-buttons">
+          <button class="primary-btn" :disabled="state.actionPending !== null" @click="submitFalsePositive">确认标记误报</button>
           <button class="ghost-btn" @click="mode = 'idle'">取消</button>
         </div>
       </div>

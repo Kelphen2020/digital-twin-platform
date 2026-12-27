@@ -2139,3 +2139,26 @@ SKIP  smoke (postgres)  (--quick)
 
 见 `docs/API_P57.md` §8：默认 motion 非训练模型（无 mAP 语义）；YOLO 未实机验证；无 GPU/批处理；
 无 Triton 协议；心跳仅内存；无检测快照/误报反馈（P58/P60）。
+
+---
+
+# P58.0 验收记录（2026-12-28 凌晨）
+
+## 206. 误报治理
+
+| 项 | 说明 | 证据 |
+|---|---|---|
+| 事件状态 | 新增 `review`（待复核）与 `false_positive`（误报，终态）；升级/二次升级跳过这两种状态 | `TestEventReviewFlow` / `TestEventFeedbackFalsePositiveFlow` |
+| 人工反馈 | `POST /api/events/{id}/review`、`POST .../feedback`（false_positive/confirmed，note）；写 event_action 与 `event.feedback` 审计 | 实测 + 单测 |
+| 终态保护 | 误报事件 ack/close → 409；重复误报 409；closed 不可改误报 | 实测（409/409） |
+| 反馈统计 | `GET /api/events/feedback`、`/feedback/stats?days=`：按相机×类型 events/fp/confirmed/rate + totals | 实测 totals `{events:10,fp:3,confirmed:2,reviewed:5,rate:0.6}` |
+| 自适应阈值 | `GET /api/rules/advice`（确定性规则）与 `POST /api/cameras/{id}/rules/apply-advice`（admin） | 建议 0.6→0.70@60%；应用后规则=0.70；审计 `camera.rules.auto_tune` |
+| 规则增强 | 多帧确认（3 命中）、确认窗口重置、最短轨迹、目标面积上下界、跨零点时段阈值 | `rules_p58_test.go` 7 项 |
+| 规则校验 | confirm_frames 0–20、confirm_window 0–600、min_track 0–300、min/max box 0–1 且 min≤max、time HH:MM + threshold 0–1、≤24 条 | `TestRulesPutP58Fields` |
+| PostgreSQL | `TestPostgresGovernance`：规则 JSONB/新列、review/false_positive、反馈、最新反馈优先统计、窗口隔离、重复运行幂等 | PostGIS 16 实跑 |
+| 前端 | 事件详情「转待复核 / 标记误报 / 确认有效」+ 误报/待复核提示；「治理」页签（磁贴、统计表、建议、应用、反馈列表）；规则配置弹窗新字段 | 浏览器 E2E + 截图 |
+| 修复 | PG 测试窗口复用导致重复运行累计（用唯一 event_type + 固定历史窗口） | 连续两次 PG 套件全通过 |
+
+## 207. 已知限制（P58.0）
+
+见 `docs/API_P58.md` §7：人工复核依赖、未复核不计分母、只调基础阈值且重复应用继续上调、轨迹以同类连续命中近似、服务器时区、无截图样本/无模型重训（P60/P67）。

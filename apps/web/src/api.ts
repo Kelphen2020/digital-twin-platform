@@ -580,6 +580,70 @@ export async function probeInferenceProvider(): Promise<{ provider: import('./ty
   return requestJson('/api/inference/probe', { method: 'POST' })
 }
 
+// ---------------- P58：误报治理 ----------------
+
+/** POST /api/events/{id}/review — 转入「待复核」。 */
+export async function reviewEvent(eventId: string): Promise<import('./types').TwinEvent> {
+  const data = await requestJson<{ event: import('./types').TwinEvent }>(
+    `/api/events/${encodeURIComponent(eventId)}/review`,
+    { method: 'POST' },
+  )
+  return data.event
+}
+
+/** POST /api/events/{id}/feedback — 人工判定：误报 / 确认有效。 */
+export async function submitEventFeedback(
+  eventId: string,
+  verdict: 'false_positive' | 'confirmed',
+  note = '',
+): Promise<import('./types').TwinEvent> {
+  const data = await requestJson<{ event: import('./types').TwinEvent }>(
+    `/api/events/${encodeURIComponent(eventId)}/feedback`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ verdict, note }),
+    },
+  )
+  return data.event
+}
+
+/** GET /api/events/feedback?camera_id=&verdict=&limit= */
+export async function fetchFeedbackList(query: {
+  cameraId?: string
+  verdict?: string
+  limit?: number
+} = {}): Promise<{ items: import('./types').EventFeedbackItem[]; total: number }> {
+  const params = new URLSearchParams()
+  if (query.cameraId) params.set('camera_id', query.cameraId)
+  if (query.verdict) params.set('verdict', query.verdict)
+  if (query.limit) params.set('limit', String(query.limit))
+  const suffix = params.toString() ? `?${params.toString()}` : ''
+  return requestJson(`/api/events/feedback${suffix}`)
+}
+
+/** GET /api/events/feedback/stats?days=7 — 按相机/类型的误报率统计。 */
+export async function fetchFeedbackStats(days = 7): Promise<import('./types').FeedbackStatsResponse> {
+  return requestJson<import('./types').FeedbackStatsResponse>(`/api/events/feedback/stats?days=${days}`)
+}
+
+/** GET /api/rules/advice?days=7 — 自适应阈值建议。 */
+export async function fetchRulesAdvice(days = 7): Promise<import('./types').RulesAdviceResponse> {
+  return requestJson<import('./types').RulesAdviceResponse>(`/api/rules/advice?days=${days}`)
+}
+
+/** POST /api/cameras/{id}/rules/apply-advice — 一键应用建议阈值（admin）。 */
+export async function applyRulesAdvice(
+  cameraId: string,
+  days = 7,
+): Promise<{ applied: boolean; advice: import('./types').ThresholdAdviceItem; rules?: import('./types').CameraRules }> {
+  return requestJson(`/api/cameras/${encodeURIComponent(cameraId)}/rules/apply-advice`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ days }),
+  })
+}
+
 /** GET /api/events?limit=N → 按发生时间倒序的事件列表。 */
 export async function fetchEvents(limit = 100): Promise<EventListResponse> {
   const data = await requestJson<EventListResponse>(`/api/events?limit=${limit}`)

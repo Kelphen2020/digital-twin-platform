@@ -3,6 +3,8 @@ import {
   ApiError,
   ackEvent as requestAckEvent,
   apiErrorMessage,
+  reviewEvent as requestReviewEvent,
+  submitEventFeedback as requestSubmitEventFeedback,
   clearCameraSource as requestClearCameraSource,
   closeEvent as requestCloseEvent,
   createOrder as requestCreateOrder,
@@ -100,7 +102,7 @@ interface TwinState {
   eventActions: EventAction[]
   eventDetailLoading: boolean
   eventDetailError: string | null
-  actionPending: 'ack' | 'close' | 'dispatch' | null
+  actionPending: 'ack' | 'close' | 'dispatch' | 'review' | 'feedback' | null
   actionError: string | null
   exportError: string | null
   // ---- P1：轨迹 ----
@@ -646,7 +648,7 @@ async function loadEventDetail(eventId: string | null = state.selectedEventId): 
 }
 
 async function runEventAction(
-  action: 'ack' | 'close' | 'dispatch',
+  action: 'ack' | 'close' | 'dispatch' | 'review' | 'feedback',
   eventId: string,
   request: () => Promise<TwinEvent>,
 ): Promise<boolean> {
@@ -687,6 +689,20 @@ async function acknowledgeEvent(eventId: string): Promise<boolean> {
 /** 关闭事件：POST /api/events/{id}/close（可带备注）。 */
 function closeEvent(eventId: string, note?: string): Promise<boolean> {
   return runEventAction('close', eventId, () => requestCloseEvent(eventId, note))
+}
+
+/** P58：提交复核 → POST /api/events/{id}/review。 */
+function reviewEvent(eventId: string): Promise<boolean> {
+  return runEventAction('review', eventId, () => requestReviewEvent(eventId))
+}
+
+/** P58：人工反馈（误报/确认有效）→ POST /api/events/{id}/feedback。 */
+function submitEventFeedback(
+  eventId: string,
+  verdict: 'false_positive' | 'confirmed',
+  note = '',
+): Promise<boolean> {
+  return runEventAction('feedback', eventId, () => requestSubmitEventFeedback(eventId, verdict, note))
 }
 
 /** 派单：POST /api/events/{id}/dispatch（不改变事件状态，仅记录动作）。 */
@@ -1069,6 +1085,8 @@ export function useTwinStore() {
     setCameraRecording,
     applyOnvifSource,
     importGB28181Source,
+    reviewEvent,
+    submitEventFeedback,
     loadOrders,
     createOrderFromEvent,
     updateOrderFields,

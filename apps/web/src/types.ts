@@ -9,7 +9,7 @@ export type EventType = 'person' | 'vehicle' | 'intrusion' | 'smoke' | 'no_helme
 
 export type Severity = 'info' | 'warn' | 'critical'
 
-export type EventStatus = 'new' | 'acked' | 'closed'
+export type EventStatus = 'new' | 'acked' | 'closed' | 'review' | 'false_positive'
 
 /** 相机单应矩阵标定结果（P1，可空）。 */
 export interface CameraCalibration {
@@ -116,7 +116,7 @@ export interface TwinEvent {
 }
 
 /** 事件处置动作（审计时间线）。 */
-export type EventActionType = 'ack' | 'close' | 'dispatch'
+export type EventActionType = 'ack' | 'close' | 'dispatch' | 'review' | 'false_positive' | 'confirmed'
 
 export interface EventAction {
   id: string
@@ -265,6 +265,12 @@ export type Permission =
 
 // ---------------- P2：相机规则 ----------------
 
+export interface CameraTimeThreshold {
+  start: string
+  end: string
+  threshold: number
+}
+
 export interface CameraRules {
   camera_id: string
   confidence_threshold: number
@@ -273,12 +279,90 @@ export interface CameraRules {
   /** 归一化图像坐标多边形；null 表示全画面。 */
   roi: [number, number][] | null
   updated_at: string
+  /** P58 误报治理：多帧确认 / 轨迹时长 / 目标面积 / 时段阈值。 */
+  confirm_frames: number
+  confirm_window_seconds: number
+  min_track_seconds: number
+  min_box_area: number
+  max_box_area: number
+  time_thresholds: CameraTimeThreshold[]
 }
 
 export type CameraRulesPayload = Pick<
   CameraRules,
-  'confidence_threshold' | 'dedupe_seconds' | 'enabled_classes' | 'roi'
+  | 'confidence_threshold'
+  | 'dedupe_seconds'
+  | 'enabled_classes'
+  | 'roi'
+  | 'confirm_frames'
+  | 'confirm_window_seconds'
+  | 'min_track_seconds'
+  | 'min_box_area'
+  | 'max_box_area'
+  | 'time_thresholds'
 >
+
+/** P58：误报/有效反馈记录。 */
+export interface EventFeedbackItem {
+  id: string
+  event_id: string
+  camera_id: string
+  camera_code?: string
+  event_type: string
+  severity?: string
+  verdict: 'false_positive' | 'confirmed'
+  actor: string
+  note?: string
+  created_at: string
+}
+
+/** P58：按相机/类型的误报率统计单行。 */
+export interface VerdictStatItem {
+  camera_id: string
+  camera_code?: string
+  event_type: string
+  events: number
+  false_positives: number
+  confirmed: number
+  false_positive_rate: number
+}
+
+export interface FeedbackStatsResponse {
+  days: number
+  from: string
+  to: string
+  items: VerdictStatItem[]
+  totals: {
+    events: number
+    false_positives: number
+    confirmed: number
+    reviewed: number
+    false_positive_rate: number
+  }
+}
+
+/** P58：自适应阈值建议。 */
+export interface ThresholdAdviceItem {
+  camera_id: string
+  camera_code?: string
+  camera_name?: string
+  current_threshold: number
+  recommended_threshold: number
+  changed: boolean
+  events: number
+  false_positives: number
+  confirmed: number
+  reviewed: number
+  false_positive_rate: number
+  reason: string
+}
+
+export interface RulesAdviceResponse {
+  days: number
+  from: string
+  to: string
+  items: ThresholdAdviceItem[]
+}
 
 // ---------------- P2：工单 ----------------
 
@@ -858,7 +942,7 @@ export interface ReplayFeedItem {
   receivedAt: number
 }
 
-export type SidebarTab = 'events' | 'stats' | 'orders' | 'duty' | 'settings' | 'audit' | 'bus' | 'users' | 'tenant' | 'overview' | 'wall' | 'integrations'
+export type SidebarTab = 'events' | 'stats' | 'orders' | 'duty' | 'settings' | 'audit' | 'bus' | 'users' | 'tenant' | 'overview' | 'wall' | 'integrations' | 'governance'
 
 /** GET /api/tenants/{id}/overview 的响应（P37.0 内嵌运维面板）。 */
 export interface TenantOverview {

@@ -200,6 +200,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/events", s.handleEvents)
 	mux.HandleFunc("GET /api/events/{id}", s.handleGetEvent)
 	mux.HandleFunc("POST /api/events/{id}/ack", s.handleAckEvent)
+	mux.HandleFunc("POST /api/events/{id}/review", s.handleReviewEvent)
+	mux.HandleFunc("POST /api/events/{id}/feedback", s.handleEventFeedback)
+	mux.HandleFunc("GET /api/events/feedback", s.handleFeedbackList)
+	mux.HandleFunc("GET /api/events/feedback/stats", s.handleFeedbackStats)
+	mux.HandleFunc("GET /api/rules/advice", s.handleRulesAdvice)
+	mux.HandleFunc("POST /api/cameras/{id}/rules/apply-advice", s.handleApplyRulesAdvice)
 	mux.HandleFunc("POST /api/events/{id}/close", s.handleCloseEvent)
 	mux.HandleFunc("POST /api/events/{id}/dispatch", s.handleDispatchEvent)
 	mux.HandleFunc("GET /api/tracks", s.handleTracks)
@@ -1545,6 +1551,11 @@ func (s *Server) handleAckEvent(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.allowEventCamera(w, r, auth.PermEventAction, r.PathValue("id")); !ok {
 		return
 	}
+	// P58: a human-confirmed false positive is terminal — never re-open it by ack.
+	if existing, getErr := s.store.GetEvent(r.Context(), r.PathValue("id")); getErr == nil && existing.Status == "false_positive" {
+		writeError(w, http.StatusConflict, "event_false_positive", "a false-positive event cannot be acknowledged")
+		return
+	}
 	event, err := s.store.AckEvent(r.Context(), r.PathValue("id"))
 	if err != nil {
 		s.writeEventError(w, err)
@@ -1557,6 +1568,10 @@ func (s *Server) handleAckEvent(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleCloseEvent(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.allowEventCamera(w, r, auth.PermEventAction, r.PathValue("id")); !ok {
+		return
+	}
+	if existing, getErr := s.store.GetEvent(r.Context(), r.PathValue("id")); getErr == nil && existing.Status == "false_positive" {
+		writeError(w, http.StatusConflict, "event_false_positive", "a false-positive event cannot be closed")
 		return
 	}
 	var body struct {
@@ -2219,7 +2234,45 @@ func validateRules(rules *model.CameraRules) error {
 			return fmt.Errorf("unknown enabled class %q", class)
 		}
 	}
+	// P58 false-positive governance fields.
+	if rules.ConfirmFrames < 0 || rules.ConfirmFrames > 20 {
+		return errors.New("confirm_frames must be within [0,20]")
+	}
+	if rules.ConfirmWindowSeconds < 0 || rules.ConfirmWindowSeconds > 600 {
+		return errors.New("confirm_window_seconds must be within [0,600]")
+	}
+	if rules.MinTrackSeconds < 0 || rules.MinTrackSeconds > 300 {
+		return errors.New("min_track_seconds must be within [0,300]")
+	}
+	if rules.MinBoxArea < 0 || rules.MinBoxArea > 1 || rules.MaxBoxArea < 0 || rules.MaxBoxArea > 1 {
+		return errors.New("min_box_area/max_box_area must be within [0,1]")
+	}
+	if rules.MaxBoxArea > 0 && rules.MinBoxArea > rules.MaxBoxArea {
+		return errors.New("min_box_area must not exceed max_box_area")
+	}
+	if len(rules.TimeThresholds) > 24 {
+		return errors.New("time_thresholds supports at most 24 windows")
+	}
+	for _, window := range rules.TimeThresholds {
+		if !validClock(window.Start) || !validClock(window.End) {
+			return errors.New("time_thresholds start/end must be HH:MM")
+		}
+		if window.Threshold < 0 || window.Threshold > 1 {
+			return errors.New("time_thresholds threshold must be within [0,1]")
+		}
+	}
 	return nil
+}
+
+// validClock reports whether raw is a valid local wall-clock "HH:MM".
+func validClock(raw string) bool {
+	parts := strings.Split(strings.TrimSpace(raw), ":")
+	if len(parts) != 2 {
+		return false
+	}
+	hour, err1 := strconv.Atoi(parts[0])
+	minute, err2 := strconv.Atoi(parts[1])
+	return err1 == nil && err2 == nil && hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59
 }
 
 func validPriority(priority string) bool {

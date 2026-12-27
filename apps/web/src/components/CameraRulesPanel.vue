@@ -4,7 +4,7 @@ import { ApiError, fetchCameraRules, saveCameraRules, apiErrorMessage } from '..
 import { EVENT_TYPE_LABELS, EVENT_TYPE_ORDER, ROLE_LABELS, formatDateTime } from '../labels'
 import { useAuthStore } from '../store/auth'
 import { pushToast } from '../store/ui'
-import type { Camera, CameraRules, EventType } from '../types'
+import type { Camera, CameraRules, CameraTimeThreshold, EventType } from '../types'
 
 const props = defineProps<{ camera: Camera }>()
 const emit = defineEmits<{ (event: 'close'): void }>()
@@ -20,6 +20,13 @@ const confidenceThreshold = ref(0.6)
 const dedupeSeconds = ref(5)
 const enabledClasses = ref<EventType[]>([])
 const roi = ref<[number, number][] | null>(null)
+// P58 false-positive governance fields
+const confirmFrames = ref(1)
+const confirmWindowSeconds = ref(10)
+const minTrackSeconds = ref(0)
+const minBoxArea = ref(0)
+const maxBoxArea = ref(0)
+const timeThresholds = ref<CameraTimeThreshold[]>([])
 
 const saving = ref(false)
 const saveError = ref('')
@@ -31,6 +38,24 @@ function applyRules(next: CameraRules): void {
   dedupeSeconds.value = next.dedupe_seconds
   enabledClasses.value = [...next.enabled_classes]
   roi.value = next.roi ? next.roi.map((point) => [point[0], point[1]] as [number, number]) : null
+  confirmFrames.value = next.confirm_frames || 1
+  confirmWindowSeconds.value = next.confirm_window_seconds ?? 10
+  minTrackSeconds.value = next.min_track_seconds ?? 0
+  minBoxArea.value = next.min_box_area ?? 0
+  maxBoxArea.value = next.max_box_area ?? 0
+  timeThresholds.value = (next.time_thresholds ?? []).map((item) => ({ ...item }))
+}
+
+function addTimeWindow(): void {
+  timeThresholds.value = [...timeThresholds.value, { start: '22:00', end: '06:00', threshold: 0.8 }]
+}
+
+function removeTimeWindow(index: number): void {
+  timeThresholds.value = timeThresholds.value.filter((_, i) => i !== index)
+}
+
+function validClock(raw: string): boolean {
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(raw.trim())
 }
 
 async function load(): Promise<void> {
@@ -103,6 +128,26 @@ function validate(): string | null {
       }
     }
   }
+  if (!Number.isFinite(confirmFrames.value) || confirmFrames.value < 0 || confirmFrames.value > 20) {
+    return '多帧确认需在 0–20 之间'
+  }
+  if (!Number.isFinite(confirmWindowSeconds.value) || confirmWindowSeconds.value < 0 || confirmWindowSeconds.value > 600) {
+    return '确认窗口需在 0–600 秒之间'
+  }
+  if (!Number.isFinite(minTrackSeconds.value) || minTrackSeconds.value < 0 || minTrackSeconds.value > 300) {
+    return '最短轨迹时长需在 0–300 秒之间'
+  }
+  if (!Number.isFinite(minBoxArea.value) || minBoxArea.value < 0 || minBoxArea.value > 1 || !Number.isFinite(maxBoxArea.value) || maxBoxArea.value < 0 || maxBoxArea.value > 1) {
+    return '目标面积需在 0–1 之间'
+  }
+  if (maxBoxArea.value > 0 && minBoxArea.value > maxBoxArea.value) {
+    return '最小目标面积不能大于最大面积'
+  }
+  if (timeThresholds.value.length > 24) return '时段阈值最多 24 条'
+  for (const window of timeThresholds.value) {
+    if (!validClock(window.start) || !validClock(window.end)) return '时段需为 HH:MM（如 22:00 / 06:00）'
+    if (!Number.isFinite(window.threshold) || window.threshold < 0 || window.threshold > 1) return '时段阈值需在 0–1 之间'
+  }
   return null
 }
 
@@ -122,6 +167,12 @@ async function save(): Promise<void> {
       dedupe_seconds: dedupeSeconds.value,
       enabled_classes: [...enabledClasses.value],
       roi: roi.value ? roi.value.map((point) => [point[0], point[1]] as [number, number]) : null,
+      confirm_frames: confirmFrames.value,
+      confirm_window_seconds: confirmWindowSeconds.value,
+      min_track_seconds: minTrackSeconds.value,
+      min_box_area: minBoxArea.value,
+      max_box_area: maxBoxArea.value,
+      time_thresholds: timeThresholds.value.map((item) => ({ ...item })),
     })
     applyRules(updated)
     savedMessage.value = '规则已保存'
@@ -226,6 +277,53 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
               <button class="tiny-btn" @click="useDefaultRoi">使用 4 点默认 ROI</button>
               <button class="tiny-btn" @click="setFullFrame">恢复全画面</button>
             </div>
+          </div>
+
+          <div class="rules-block">
+            <h3>误报治理（多帧确认 / 最短轨迹 / 目标面积 / 时段阈值）</h3>
+            <div class="rules-grid">
+              <label>
+                <span>多帧确认（次，1=关闭）</span>
+                <input v-model.number="confirmFrames" type="number" min="0" max="20" step="1" :disabled="!editable" />
+              </label>
+              <label>
+                <span>确认窗口（秒）</span>
+                <input v-model.number="confirmWindowSeconds" type="number" min="0" max="600" step="1" :disabled="!editable" />
+              </label>
+              <label>
+                <span>最短轨迹（秒，0=关闭）</span>
+                <input v-model.number="minTrackSeconds" type="number" min="0" max="300" step="0.5" :disabled="!editable" />
+              </label>
+              <label>
+                <span>最小目标面积（0–1，0=关闭）</span>
+                <input v-model.number="minBoxArea" type="number" min="0" max="1" step="0.005" :disabled="!editable" />
+              </label>
+              <label>
+                <span>最大目标面积（0–1，0=关闭）</span>
+                <input v-model.number="maxBoxArea" type="number" min="0" max="1" step="0.01" :disabled="!editable" />
+              </label>
+            </div>
+            <p class="form-hint">
+              多帧确认：同一类别连续命中 ≥ N 次且间隔不超过确认窗口才出事件；最短轨迹：同类别持续 ≥ N 秒才出事件。
+              多帧确认/轨迹约束会推迟事件产生（用于压制瞬时误检）。
+            </p>
+
+            <div class="rules-block-head">
+              <h3>时段阈值（服务器本地时间，可跨零点）</h3>
+              <button v-if="editable" class="tiny-btn" @click="addTimeWindow">添加时段</button>
+            </div>
+            <p v-if="timeThresholds.length === 0" class="form-hint">未配置时段阈值：全天使用上方置信度阈值。</p>
+            <div v-else class="time-window-rows">
+              <div v-for="(window, index) in timeThresholds" :key="index" class="time-window-row">
+                <input v-model="window.start" type="text" placeholder="22:00" :disabled="!editable" aria-label="开始时间" />
+                <span>–</span>
+                <input v-model="window.end" type="text" placeholder="06:00" :disabled="!editable" aria-label="结束时间" />
+                <span>阈值</span>
+                <input v-model.number="window.threshold" type="number" min="0" max="1" step="0.01" :disabled="!editable" />
+                <button v-if="editable" class="ghost-btn" @click="removeTimeWindow(index)">删除</button>
+              </div>
+            </div>
+            <p class="form-hint">命中时段时用该阈值替换基础置信度阈值（例如夜间 22:00–06:00 调高到 0.85）。</p>
           </div>
 
           <p v-if="saveError" class="form-error">{{ saveError }}</p>

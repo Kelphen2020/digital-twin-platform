@@ -147,6 +147,17 @@ python3 services/inference/infer_service.py --api http://127.0.0.1:8080 \
 - 排障：状态卡片「尚未收到心跳」→ 看进程日志与 `--cameras`；`provider 不可达` → 检查 URL/端口；
   相机一直无检测 → 确认相机 `stream_url` 可播、画面确有运动（motion 后端需要帧间变化）。
 
+### 2.5 误报治理（P58）
+
+- **值班员/管理员**：事件详情里点「转待复核」「标记误报」（可填原因）或「确认有效」；误报事件为终态（不可再确认/关闭/派单）。
+- **管理员**：侧栏「治理」查看 1/7/14/30 天误报率（按相机×类型）与阈值建议，点「应用建议阈值」；
+  或相机详情 → 规则配置 调整「多帧确认 / 确认窗口 / 最短轨迹 / 目标面积 / 时段阈值」。
+- 接口：`POST /api/events/{id}/review`、`POST /api/events/{id}/feedback`、`GET /api/events/feedback`、
+  `GET /api/events/feedback/stats?days=7`、`GET /api/rules/advice?days=7`、`POST /api/cameras/{id}/rules/apply-advice`。
+- 阈值建议（确定性）：复核样本 ≥5 才建议；误报率 >40% 上调 0.10、>20% 上调 0.05、<5% 且 ≥10 复核下调 0.05，
+  夹取 0.35–0.90；重复应用基于同一窗口会继续上调至上限，请配合新反馈使用。
+- 多帧确认/最短轨迹会延迟事件产生（确认窗口/轨迹秒数），压测或联调时注意按需调回 `confirm_frames=1`。
+
 ### 2.1 多副本产物存储（P44）
 
 默认导出产物写在本地 `EXPORT_DIR`。多副本部署有两种共享方式：
