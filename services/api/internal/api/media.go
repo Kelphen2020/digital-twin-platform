@@ -182,8 +182,12 @@ func (s *Server) handleSetCameraSource(w http.ResponseWriter, r *http.Request) {
 	s.audit(r, "camera.source.set", camera.ID, map[string]any{
 		"protocol": protocol, "source": media.RedactURL(url),
 	})
-	payload := map[string]any{"camera": camera, "media": s.mediaStatusFor(camera)}
-	if s.media == nil || !s.media.Available() {
+	available := s.media != nil && s.media.Available()
+	payload := map[string]any{
+		"camera": camera, "media": s.mediaStatusFor(camera),
+		"ffmpeg_available": available,
+	}
+	if !available {
 		payload["warning"] = "ffmpeg is not available; source saved but the stream will not start until ffmpeg is installed"
 	}
 	writeJSON(w, http.StatusOK, payload)

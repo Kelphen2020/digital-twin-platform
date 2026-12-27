@@ -23,13 +23,18 @@ import (
 // newP53Server builds an API with a media gateway and a legacy HLS directory.
 func newP53Server(t *testing.T) (*httptest.Server, *media.Gateway) {
 	t.Helper()
+	return newP53ServerWithConfig(t, media.Config{HLSRoot: t.TempDir()})
+}
+
+func newP53ServerWithConfig(t *testing.T, cfg media.Config) (*httptest.Server, *media.Gateway) {
+	t.Helper()
 	memory := store.NewMemory(2000)
 	memory.Seed(store.SeedCameras(), store.SeedAreas())
 	authService := auth.NewWithRepo("on", "test-secret", memory)
 	if err := authService.EnsureSeed(context.Background()); err != nil {
 		t.Fatalf("seed users: %v", err)
 	}
-	gw := media.New(media.Config{HLSRoot: t.TempDir()})
+	gw := media.New(cfg)
 	legacy := t.TempDir()
 	// A tiny valid playlist so the legacy route can be tested without make_hls.sh.
 	if err := os.WriteFile(filepath.Join(legacy, "test.m3u8"), []byte("#EXTM3U\n#EXT-X-VERSION:3\n"), 0o644); err != nil {
@@ -116,10 +121,15 @@ func TestCameraSourceLifecycle(t *testing.T) {
 		t.Fatalf("expected redacted source in status: %s", body)
 	}
 
-	// Restart works for a configured camera.
+	// Restart works for a configured camera when ffmpeg is available; without
+	// ffmpeg the API correctly reports 503 media_unavailable (CI has no ffmpeg).
 	status, body = authorized(t, http.MethodPost, ts.URL+"/api/cameras/cam_001/source/restart", admin, nil)
-	if status != http.StatusOK {
-		t.Fatalf("restart: %d %s", status, body)
+	if gw.Available() {
+		if status != http.StatusOK {
+			t.Fatalf("restart: %d %s", status, body)
+		}
+	} else if status != http.StatusServiceUnavailable || !strings.Contains(string(body), "media_unavailable") {
+		t.Fatalf("restart without ffmpeg should be 503 media_unavailable, got %d %s", status, body)
 	}
 
 	// Clearing removes the source and restores an empty stream_url.
@@ -262,4 +272,41 @@ func TestHLSServesGatewayPlaylist(t *testing.T) {
 		time.Sleep(200 * time.Millisecond)
 	}
 	t.Fatalf("gateway playlist never became available; last=%q", last)
+}
+
+// P53: without ffmpeg the source is still saved (with a warning) and the API
+// degrades cleanly (restart 503, probe ok=false). This mirrors the CI image.
+func TestCameraSourceWithoutFFmpeg(t *testing.T) {
+	ts, gw := newP53ServerWithConfig(t, media.Config{
+		HLSRoot: t.TempDir(),
+		FFmpeg:  "/nonexistent/ffmpeg",
+		FFprobe: "/nonexistent/ffprobe",
+	})
+	if gw.Available() {
+		t.Fatal("gateway should report unavailable with a bogus binary")
+	}
+	admin := login(t, ts, "admin", "Admin@123456")
+	status, body := authorized(t, http.MethodPut, ts.URL+"/api/cameras/cam_001/source", admin, map[string]any{
+		"source_protocol": "test",
+	})
+	if status != http.StatusOK {
+		t.Fatalf("set source without ffmpeg: %d %s", status, body)
+	}
+	if !strings.Contains(string(body), `"warning"`) || !strings.Contains(string(body), `"ffmpeg_available":false`) {
+		t.Fatalf("expected warning + ffmpeg_available=false: %s", body)
+	}
+	status, body = authorized(t, http.MethodPost, ts.URL+"/api/cameras/cam_001/source/restart", admin, nil)
+	if status != http.StatusServiceUnavailable || !strings.Contains(string(body), "media_unavailable") {
+		t.Fatalf("restart without ffmpeg: %d %s", status, body)
+	}
+	status, body = authorized(t, http.MethodPost, ts.URL+"/api/media/probe", admin, map[string]any{
+		"source_protocol": "test",
+	})
+	if status != http.StatusOK || !strings.Contains(string(body), `"ok":false`) {
+		t.Fatalf("probe without ffprobe: %d %s", status, body)
+	}
+	status, body = authorized(t, http.MethodGet, ts.URL+"/api/media/status", admin, nil)
+	if status != http.StatusOK || !strings.Contains(string(body), `"ffmpeg_available":false`) {
+		t.Fatalf("status without ffmpeg: %d %s", status, body)
+	}
 }
